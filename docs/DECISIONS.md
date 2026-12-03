@@ -1304,3 +1304,21 @@ report. Revisit only if a portal is seen sending gzip without the header.
 - **Not changed**: GitHub's non-provider patterns could not be turned on for a personal repository (part of GitHub
   Secret Protection); the local hook covers them. A managed secret store (Cloudflare Secrets Store) or revocable
   tokens wait until more people deploy or more services share secrets.
+
+## 2026-12-03: A proposed concept becomes a candidate in one operation
+
+- **Why**: a recommender flow, in which an assistant suggests a concept and the vocabulary's editors accept or reject
+  it in TemaTres's own candidate list, should not depend on the model remembering three operations in the right
+  order. A candidate is not shown to readers until accepted, and TemaTres refuses a candidate with a relation or an
+  alternative label, so the suggested place has to travel in a note.
+- **What**: `vocab_propose_changes` takes a new operation, `proposeConcept` (`conceptRef`, `prefLabel`, `noteType`,
+  optional `lang`, `paragraphs`, and the usual `comment`, `reason`, `source`, `field`). The tool sends it as three
+  operations of the agreed write API: `createConcept`, `addNote` with the paragraphs, and `setStatus` from accepted to
+  candidate. The proposal shows all three, so the user sees exactly what will be written. No other operation of the
+  batch may name the proposed concept (refused before any request), and a proposal counts as three toward the limit
+  of 100. The write API is unchanged; tematres-test confirmed the sequence through the write test service (a
+  candidate written with a note, absent from the published view).
+- **Not frozen**: the change tools are offered only behind a login and are outside the frozen surface; the operation
+  is additive.
+- **Not done**: a deployment option that allows only proposals (no `createConcept`) for a given vocabulary, and a
+  server-side guarantee in the write API (a key that creates candidates only), which belongs to tematres-test.

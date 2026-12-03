@@ -106,6 +106,7 @@ describe("the change tools", () => {
     expect(propose.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(apply.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true, idempotentHint: false });
     expect(apply.description).toContain("approved that batch explicitly");
+    expect(propose.description).toContain("use proposeConcept: it becomes a candidate");
     expect(Object.keys(apply.inputSchema.properties ?? {}).sort()).toEqual(["batch_id", "response_format", "vocab"]);
   });
 
@@ -617,6 +618,56 @@ describe("the change tools", () => {
     handler = () => refused("forbidden", 403);
     expect((await ask()).text).toContain("does not allow");
     expect((await ask()).text).not.toContain("the service's own words");
+  });
+
+  it("sends a proposed concept as a new concept, its note and the status candidate, in that order", async () => {
+    const operations = [
+      { op: "addAltLabel", conceptId: 18, label: "Before" },
+      {
+        op: "proposeConcept", conceptRef: "forslag", prefLabel: "Datadelningsavtal", noteType: "NA", lang: "sv",
+        paragraphs: ["Föreslagen överordnad: Avtal (id 64).", "Ett avtal om villkoren för att dela data."],
+        comment: "From the material.", reason: "Own reason", source: "Own source", field: "New term"
+      },
+      { op: "proposeConcept", conceptRef: "andra", prefLabel: "Second", noteType: "NA", paragraphs: ["Suggested broader: X."] }
+    ];
+    const sent = [
+      operations[0],
+      { op: "createConcept", conceptRef: "forslag", prefLabel: "Datadelningsavtal", comment: "From the material.", reason: "Own reason", source: "Own source", field: "New term" },
+      { op: "addNote", conceptRef: "forslag", noteType: "NA", lang: "sv", paragraphs: operations[1].paragraphs, reason: "Own reason", source: "Own source" },
+      { op: "setStatus", conceptRef: "forslag", status: "candidate", expectedStatus: "accepted", reason: "Own reason", source: "Own source" },
+      { op: "createConcept", conceptRef: "andra", prefLabel: "Second" },
+      { op: "addNote", conceptRef: "andra", noteType: "NA", paragraphs: ["Suggested broader: X."] },
+      { op: "setStatus", conceptRef: "andra", status: "candidate", expectedStatus: "accepted" }
+    ];
+    handler = () => jsonResponse({ ...PROPOSAL, operations: sent.map((o, index) => ({ index, op: o.op, ...("conceptRef" in o ? { conceptRef: o.conceptRef } : {}) })) });
+    const r = await call(await client(), "vocab_propose_changes", { ...BATCH, operations });
+    expect(r.isError, r.text).toBe(false);
+    expect(JSON.parse(calls[0].body!)).toEqual({ action: "dryRun", vocabulary: BASE, reason: BATCH.reason, source: BATCH.source, operations: sent });
+    expect(r.text).toContain("## 4. Status changed — new concept `forslag`");
+    expect(r.text).toContain("- **Changes**: 7");
+  });
+
+  it("refuses another change to a proposed concept, and counts a proposal as three changes, before any request", async () => {
+    const c = await client();
+    const proposal = { op: "proposeConcept", conceptRef: "forslag", prefLabel: "Term", noteType: "NA", paragraphs: ["Suggested broader: X."] };
+    const bad = [
+      [proposal, { op: "addBroader", conceptRef: "forslag", targetId: 64 }],
+      [proposal, { op: "addRelated", conceptId: 18, targetRef: "forslag" }],
+      [proposal, { op: "addAltLabel", conceptRef: "forslag", label: "Other" }],
+      [proposal, { op: "setStatus", conceptRef: "forslag", status: "accepted", expectedStatus: "candidate" }],
+      [{ ...proposal, paragraphs: [] }],
+      [{ ...proposal, conceptId: 18 }],
+      Array.from({ length: 34 }, (_, i) => ({ ...proposal, conceptRef: `f${i}`, prefLabel: `Term ${i}` }))
+    ];
+    for (const operations of bad) {
+      const r = await call(c, "vocab_propose_changes", { ...BATCH, operations });
+      expect(r.isError, JSON.stringify(operations[1] ?? operations[0])).toBe(true);
+    }
+    expect((await call(c, "vocab_propose_changes", { ...BATCH, operations: [{ op: "addBroader", conceptRef: "forslag", targetId: 64 }, proposal] })).isError).toBe(true);
+    expect(calls).toHaveLength(0);
+    handler = () => jsonResponse({ ...PROPOSAL, operations: Array.from({ length: 99 }, (_, index) => ({ index, op: "createConcept" })) });
+    const ok = Array.from({ length: 33 }, (_, i) => ({ ...proposal, conceptRef: `f${i}`, prefLabel: `Term ${i}` }));
+    expect((await call(c, "vocab_propose_changes", { ...BATCH, operations: ok })).isError).toBe(false);
   });
 
   it("refuses operations it does not know, extra fields and malformed ids before any request", async () => {

@@ -54,6 +54,17 @@ const where = {
 };
 
 const operation = z.discriminatedUnion("op", [
+  z.object({
+    op: z.literal("proposeConcept"),
+    conceptRef: refName.describe("A name for the proposed concept within this batch"),
+    prefLabel: label,
+    noteType: noteType.describe("The note type code for the note that carries the suggestion, from the list in vocab_propose_changes's description (e.g. a scope note)"),
+    lang,
+    paragraphs: z.array(text.min(1)).min(1).max(50)
+      .describe("The note's plain-text paragraphs, in the vocabulary's language: the suggested broader concept (its label and id, as read) and a short definition, as the user's material gives them"),
+    comment,
+    ...extras
+  }).strict(),
   z.object({ op: z.literal("createConcept"), conceptRef: refName.describe("A name for the new concept, for later operations of this batch"), prefLabel: label, comment, ...extras }).strict(),
   z.object({ op: z.literal("createMetaTerm"), conceptRef: refName.describe("A name for the new grouping term, for later operations of this batch"), prefLabel: label, comment, ...extras }).strict(),
   z.object({ op: z.literal("addAltLabel"), conceptId, conceptRef, label, ...extras }).strict(),
@@ -85,13 +96,44 @@ const operation = z.discriminatedUnion("op", [
   }).strict()
 ]);
 
+type InputOperation = z.infer<typeof operation>;
+
+const expandedLength = (ops: readonly InputOperation[]): number => ops.reduce((n, op) => n + (op.op === "proposeConcept" ? 3 : 1), 0);
+
+/**
+ * The operations the service is sent: each proposeConcept becomes a new concept, its note and the status candidate, so
+ * the suggestion lands in the vocabulary's candidate list for its editors to accept or reject, whatever the model
+ * remembers. The note comes before the status: the service lets a new concept without relations become a candidate.
+ */
+export function expandProposals(ops: readonly InputOperation[]): ChangeOperation[] {
+  return ops.flatMap((op): ChangeOperation[] => {
+    if (op.op !== "proposeConcept") return [op as ChangeOperation];
+    const { conceptRef, prefLabel, noteType: type, lang: language, paragraphs, comment: line, reason, source, field } = op;
+    const why = { ...(reason !== undefined ? { reason } : {}), ...(source !== undefined ? { source } : {}) };
+    return [
+      { op: "createConcept", conceptRef, prefLabel, ...(line !== undefined ? { comment: line } : {}), ...why, ...(field !== undefined ? { field } : {}) },
+      { op: "addNote", conceptRef, noteType: type, ...(language !== undefined ? { lang: language } : {}), paragraphs, ...why },
+      { op: "setStatus", conceptRef, status: "candidate", expectedStatus: "accepted", ...why }
+    ];
+  });
+}
+
 /** Exactly one of each pair the service needs: which concept, which target, which place, which form of a new note. */
 const operations = z.array(operation).min(1).max(MAX_OPERATIONS).superRefine((ops, issue) => {
   const one = (o: Record<string, unknown>, keys: string[]) => keys.filter((k) => o[k] !== undefined).length === 1;
+  // A proposed concept is a candidate: the service refuses a candidate with a relation or an alternative label, and its
+  // suggested place is in its note. So no other operation of the batch may name it.
+  const proposed = new Set(ops.flatMap((op) => (op.op === "proposeConcept" ? [op.conceptRef] : [])));
+  if (expandedLength(ops) > MAX_OPERATIONS) {
+    issue.addIssue({ code: z.ZodIssueCode.custom, path: [], message: `At most ${MAX_OPERATIONS} changes in a batch; a proposeConcept counts as three` });
+  }
   ops.forEach((op, i) => {
     const o = op as Record<string, unknown>;
     const fail = (message: string) => issue.addIssue({ code: z.ZodIssueCode.custom, path: [i], message: `Operation ${i + 1} (${op.op}): ${message}` });
-    if (op.op !== "createConcept" && op.op !== "createMetaTerm" && !one(o, ["conceptId", "conceptRef"])) fail("give exactly one of conceptId and conceptRef");
+    if (op.op !== "proposeConcept" && [o.conceptRef, o.targetRef].some((ref) => typeof ref === "string" && proposed.has(ref))) {
+      fail("a concept from proposeConcept takes no other change in its batch; its suggested place belongs in its note");
+    }
+    if (op.op !== "createConcept" && op.op !== "createMetaTerm" && op.op !== "proposeConcept" && !one(o, ["conceptId", "conceptRef"])) fail("give exactly one of conceptId and conceptRef");
     if ((op.op === "addBroader" || op.op === "addRelated") && !one(o, ["targetId", "targetRef"])) fail("give exactly one of targetId and targetRef");
     if (op.op === "moveConcept" && !one(o, ["targetId", "targetRef", "toTop"])) fail("give exactly one of targetId, targetRef and toTop");
     if ((op.op === "replaceNoteSection" || op.op === "replaceNoteText") && !one(o, ["paragraph", "listItemContaining", "paragraphContaining"])) {
@@ -294,7 +336,11 @@ export function createChangeTools(entries: Entries): ToolSpec<any>[] {
       "Read the concepts first with vocab_get_concept, and for a replaced note section pass the text now there as " +
       "`expected`, exactly. Texts are plain text, never HTML; to change words inside a paragraph that has links, use " +
       "replaceNoteText, which keeps them. The service writes a change note for every change itself. Show the result to the user; if it lists conflicts, ask the user how to resolve them before " +
-      "anything else. Applying is a separate step: vocab_apply_changes with the batch id, after the user's explicit ok." +
+      "anything else. Applying is a separate step: vocab_apply_changes with the batch id, after the user's explicit ok. " +
+      "To suggest a new concept for the vocabulary's editors to accept or reject, rather than add it, use proposeConcept: it " +
+      "becomes a candidate (not shown to readers until accepted) with a note carrying the suggested broader concept and a " +
+      "definition, and is shown as three changes (new concept, note, status). A candidate takes no relation or alternative " +
+      "label, so name its place in the note only." +
       noteTypes,
     inputSchema: {
       vocab: vocabArg,
@@ -309,8 +355,9 @@ export function createChangeTools(entries: Entries): ToolSpec<any>[] {
     annotations: { title: "Propose changes", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     async handler(args, ctx) {
       const { instance, adapter } = resolveWritable(args.vocab);
-      const proposal = await adapter.proposeChanges!(ctx, instance, { reason: args.reason, source: args.source, operations: args.operations });
-      ctx.telemetry.note({ ...(proposal.batchId ? { batch_id: proposal.batchId } : {}), operations: args.operations.length, conflicts: proposal.conflicts.length });
+      const sent = expandProposals(args.operations);
+      const proposal = await adapter.proposeChanges!(ctx, instance, { reason: args.reason, source: args.source, operations: sent });
+      ctx.telemetry.note({ ...(proposal.batchId ? { batch_id: proposal.batchId } : {}), operations: sent.length, conflicts: proposal.conflicts.length });
       return proposalAnswer(ctx, args.response_format, instance.id, proposal);
     }
   };
