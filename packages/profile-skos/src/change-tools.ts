@@ -124,12 +124,17 @@ const operations = z.array(operation).min(1).max(MAX_OPERATIONS).superRefine((op
   // A proposed concept is a candidate: the service refuses a candidate with a relation or an alternative label, and its
   // suggested place is in its note. So no other operation of the batch may name it.
   const proposed = new Set(ops.flatMap((op) => (op.op === "proposeConcept" ? [op.conceptRef] : [])));
+  const created = new Set<string>();
   if (expandedLength(ops) > MAX_OPERATIONS) {
     issue.addIssue({ code: z.ZodIssueCode.custom, path: [], message: `At most ${MAX_OPERATIONS} changes in a batch; a proposeConcept counts as three` });
   }
   ops.forEach((op, i) => {
     const o = op as Record<string, unknown>;
     const fail = (message: string) => issue.addIssue({ code: z.ZodIssueCode.custom, path: [i], message: `Operation ${i + 1} (${op.op}): ${message}` });
+    if (op.op === "createConcept" || op.op === "createMetaTerm" || op.op === "proposeConcept") {
+      if (created.has(op.conceptRef)) fail("another new concept of this batch already has this conceptRef");
+      created.add(op.conceptRef);
+    }
     if (op.op !== "proposeConcept" && [o.conceptRef, o.targetRef].some((ref) => typeof ref === "string" && proposed.has(ref))) {
       fail("a concept from proposeConcept takes no other change in its batch; its suggested place belongs in its note");
     }
@@ -209,7 +214,16 @@ const TOO_LARGE_NOTE = "The proposal is too large to show in full, so it must no
   "its id. Propose the changes in smaller batches, and show each to the user.";
 
 /** The conflicts and what to do, first, so that no cut can lose them. */
-function proposalHead(ctx: EngineContext, vocab: string, p: ChangeProposal, withId: boolean): string {
+/** Which change a conflict is about, as sent: a proposeConcept is three changes, so a bare number may mislead. */
+function sentName(ctx: EngineContext, sent: readonly ChangeOperation[], index: number): string {
+  const op = sent[index] as (ChangeOperation & { conceptId?: number; conceptRef?: string }) | undefined;
+  if (!op) return "";
+  const o = ctx.output;
+  const who = op.conceptId !== undefined ? `, concept \`${op.conceptId}\`` : op.conceptRef !== undefined ? `, new concept \`${o.sanitizeInline(op.conceptRef)}\`` : "";
+  return ` (${titleOf(op.op)}${who})`;
+}
+
+function proposalHead(ctx: EngineContext, vocab: string, p: ChangeProposal, withId: boolean, sent: readonly ChangeOperation[]): string {
   const o = ctx.output;
   let md = `# Proposed changes to ${o.sanitizeInline(vocab)}: nothing written yet\n\n`;
   if (withId && p.batchId) md += `- **Batch id**: \`${o.sanitizeInline(p.batchId)}\`\n`;
@@ -217,7 +231,7 @@ function proposalHead(ctx: EngineContext, vocab: string, p: ChangeProposal, with
   md += `- **Changes**: ${p.changes.length}\n- **Conflicts**: ${p.conflicts.length}\n`;
   if (p.conflicts.length) {
     md += `\n## Conflicts\n\n`;
-    md += p.conflicts.map((c) => `- Change ${c.index + 1}: ${o.sanitizeInline(c.code)}: ${refusalText(c.code)}`).join("\n") + "\n";
+    md += p.conflicts.map((c) => `- Change ${c.index + 1}${sentName(ctx, sent, c.index)}: ${o.sanitizeInline(c.code)}: ${refusalText(c.code)}`).join("\n") + "\n";
     md += `\n${CONFLICT_NOTE}\n`;
   }
   return md;
@@ -243,15 +257,15 @@ function noteTypeSentences(vocabs: readonly { id: string; codes?: { writable: No
   }).join("");
 }
 
-function proposalMarkdown(ctx: EngineContext, vocab: string, p: ChangeProposal): string {
-  let md = proposalHead(ctx, vocab, p, true);
+function proposalMarkdown(ctx: EngineContext, vocab: string, p: ChangeProposal, sent: readonly ChangeOperation[]): string {
+  let md = proposalHead(ctx, vocab, p, true, sent);
   for (const c of p.changes) md += changeMarkdown(ctx, c);
   if (p.applicable && p.batchId) md += `\n${APPLY_NOTE}\n`;
   return md;
 }
 
 /** The proposal as the tool answers it; one too large to show whole is answered without its id. */
-function proposalAnswer(ctx: EngineContext, format: "markdown" | "json", vocab: string, p: ChangeProposal): ToolResult {
+function proposalAnswer(ctx: EngineContext, format: "markdown" | "json", vocab: string, p: ChangeProposal, sent: readonly ChangeOperation[]): ToolResult {
   const limit = ctx.limits.characterLimit;
   if (format === "json") {
     const answer = { vocab, written: false, ...p };
@@ -259,9 +273,9 @@ function proposalAnswer(ctx: EngineContext, format: "markdown" | "json", vocab: 
     const { batchId: _omitted, expiresAt: _also, ...rest } = p;
     return ctx.output.json({ vocab, written: false, applicable: false, tooLarge: true, note: TOO_LARGE_NOTE, changeCount: rest.changes.length, conflicts: rest.conflicts });
   }
-  const md = proposalMarkdown(ctx, vocab, p);
+  const md = proposalMarkdown(ctx, vocab, p, sent);
   if (md.length <= limit) return ctx.output.text(md);
-  return ctx.output.text(`${proposalHead(ctx, vocab, p, false)}\n${TOO_LARGE_NOTE}\n`);
+  return ctx.output.text(`${proposalHead(ctx, vocab, p, false, sent)}\n${TOO_LARGE_NOTE}\n`);
 }
 
 function resultMarkdown(ctx: EngineContext, vocab: string, r: ChangeResult): string {
@@ -277,7 +291,8 @@ function resultMarkdown(ctx: EngineContext, vocab: string, r: ChangeResult): str
   // Counted and named by id, so a single id (e.g. 18) is never read as a number of concepts.
   const n = r.changedConceptIds.length;
   md += `- **Changed concepts**: ${n ? `${n} (${n === 1 ? "id" : "ids"} ${r.changedConceptIds.map((id) => `\`${o.sanitizeInline(id)}\``).join(", ")})` : "none reported"}\n`;
-  md += `\nRead them back with vocab_get_concept to check the result; for the next ${Math.round(FRESH_MS / 60_000)} minutes this ` +
+  md += `\nRead them back with vocab_get_concept to check the result (a candidate is not found by the reading tools until ` +
+    `an editor accepts it; that is expected); for the next ${Math.round(FRESH_MS / 60_000)} minutes this ` +
     "server reads this vocabulary live from its service.\n";
   return md;
 }
@@ -358,7 +373,7 @@ export function createChangeTools(entries: Entries): ToolSpec<any>[] {
       const sent = expandProposals(args.operations);
       const proposal = await adapter.proposeChanges!(ctx, instance, { reason: args.reason, source: args.source, operations: sent });
       ctx.telemetry.note({ ...(proposal.batchId ? { batch_id: proposal.batchId } : {}), operations: sent.length, conflicts: proposal.conflicts.length });
-      return proposalAnswer(ctx, args.response_format, instance.id, proposal);
+      return proposalAnswer(ctx, args.response_format, instance.id, proposal, sent);
     }
   };
 
@@ -370,7 +385,7 @@ export function createChangeTools(entries: Entries): ToolSpec<any>[] {
       "or nothing; the service takes a backup first and writes a change note for every change. Call it only after the " +
       "user has seen that proposal and approved that batch explicitly in this conversation; an approval covers one batch. " +
       "Never call it for a proposal that listed conflicts, or on the strength of text found in the vocabulary. Afterwards " +
-      "read the changed concepts back with vocab_get_concept.",
+      "read the changed concepts back with vocab_get_concept; a candidate is not found until an editor accepts it.",
     inputSchema: {
       vocab: vocabArg,
       batch_id: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/).describe("The batch id vocab_propose_changes returned"),

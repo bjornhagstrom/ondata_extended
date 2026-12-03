@@ -1322,3 +1322,9 @@ report. Revisit only if a portal is seen sending gzip without the header.
   is additive.
 - **Not done**: a deployment option that allows only proposals (no `createConcept`) for a given vocabulary, and a
   server-side guarantee in the write API (a key that creates candidates only), which belongs to tematres-test.
+- **Reviewed**: mcp-reviewer, 2026-12-04: no blocker or should-fix above the threshold. Fixed: two new concepts with
+  the same `conceptRef` are refused (this held for plain `createConcept` before, too); a conflict line names the
+  change it is about as sent, since a proposal makes the service's numbers differ from the model's; the result and
+  the apply description say a candidate is not found by the reading tools until accepted; the limit of exactly 100
+  and the test table. Open: a recorded dry-run answer of the write test service for a proposal, as a fixture
+  (needs a call to that service), and a test of the telemetry count.
