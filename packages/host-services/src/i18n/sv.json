@@ -18,5 +18,7 @@
   "loginWrong": "Fel lösenord.",
   "loginTooMany": "För många försök från den här adressen. Vänta en minut och försök igen.",
   "loginBadRequest": "Den här inloggningen går inte att använda. Börja om inloggningen från din MCP-klient.",
-  "loginSendsTo": "Efter inloggningen skickas du till"
+  "loginSendsTo": "Efter inloggningen skickas du till",
+  "demoLoginTitle": "Logga in till skrivdemon",
+  "demoLoginIntro": "Den här tjänsten kan ändra demovokabulären, en testkopia av UNESCO:s tesaurus. Skriv lösenordet för att släppa in din MCP-klient; den förblir inloggad så länge den används minst var 90:e dag."
 }

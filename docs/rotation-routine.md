@@ -14,6 +14,10 @@ user, e.g. in `ps`; the routine assumes a machine with one user.)
 | `SKRIVPROV_LOGIN_PASSWORD` | the write test's login password | Worker secret | Keychain `ondata-extended-skrivprov-password` |
 | `SKRIVPROV_LOGIN_SIGNING_SECRET` | the key every login token is signed with | Worker secret | nowhere: never needed again |
 | `SKRIVPROV_WRITE_KEY` | the write API's key (64 hex), issued by the TemaTres side | Worker secret | Keychain `tematres-skrivprov-mcp`, owned by the tematres-test project |
+| `SERVICES_DEMO_PATH` | the write demo's secret path (48 characters) | Worker secret | Keychain `ondata-extended-demo-path` |
+| `DEMO_LOGIN_PASSWORD` | the write demo's login password, given to its testers | Worker secret | Keychain `ondata-extended-demo-password` |
+| `DEMO_LOGIN_SIGNING_SECRET` | the key every demo login token is signed with | Worker secret | nowhere: never needed again |
+| `DEMO_WRITE_KEY` | the demo's write API key (64 hex), issued by the TemaTres side | Worker secret | Keychain `tematres-demo-mcp`, owned by the tematres-test project |
 | `AKN_GITHUB_TOKEN` (optional) | a GitHub token for the example host | Worker secret, if set | – |
 
 Credentials on the maintainer's machine that can change the above: wrangler's Cloudflare login (it can replace every
@@ -49,7 +53,10 @@ afterwards with `npx wrangler secret list -c packages/host-services/wrangler.tom
   ) && echo rotated || echo "FAILED: the old value is still in the entry; a new one, if made, is in <entry>-new"
   ```
 
-  The write test's path the same way, with `E=ondata-extended-skrivprov-path` and `S=SERVICES_SKRIVPROV_PATH`.
+  The write test's path the same way, with `E=ondata-extended-skrivprov-path` and `S=SERVICES_SKRIVPROV_PATH`; the
+  write demo's with `E=ondata-extended-demo-path` and `S=SERVICES_DEMO_PATH`. The demo's password, signing secret and
+  key follow the write test's below, with `DEMO_` for `SKRIVPROV_`, `ondata-extended-demo-password` and
+  `tematres-demo-mcp`. Changing the demo's password ends its testers' logins, not the write test's.
 - **The login password.** The same command with `E=ondata-extended-skrivprov-password`,
   `S=SKRIVPROV_LOGIN_PASSWORD`, `openssl rand -base64 24` (32 characters) and without the clipboard line. To log in,
   copy it from the Keychain (`security find-generic-password -s ondata-extended-skrivprov-password -w | tr -d '\n' |

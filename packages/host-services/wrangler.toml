@@ -18,6 +18,9 @@
 #                                  effective live so far; docs/DECISIONS.md, 2026-11-24)
 # Without the path, the password, the signing secret or the binding the service is off (404); without the key it reads, and the
 # change tools answer that changes are not offered. Changing the password or the signing secret ends every login.
+# The write demo, for people outside the project (/<SERVICES_DEMO_PATH>/mcp): the same four secrets and a binding
+# under its own names, SERVICES_DEMO_PATH, DEMO_LOGIN_PASSWORD, DEMO_LOGIN_SIGNING_SECRET, DEMO_WRITE_KEY (from the
+# Keychain entry tematres-demo-mcp) and DEMO_LOGIN_LIMITER, set as for the write test (docs/rotation-routine.md).
 # Deploy: npm run deploy:services (Björn's ok each time). Deployed 2026-11-15.
 name = "ondata-extended-services"
 main = "dist/worker.js"
@@ -48,6 +51,12 @@ name = "SKRIVPROV_LOGIN_LIMITER"
 namespace_id = "1001"
 simple = { limit = 5, period = 60 }
 
+# The write demo's login, the same threshold on its own counter (src/services.ts, DEMO_LOGIN).
+[[ratelimits]]
+name = "DEMO_LOGIN_LIMITER"
+namespace_id = "1002"
+simple = { limit = 5, period = 60 }
+
 [vars]
 # Each service has its own namespace and its own engine: allowed hosts, cache and rate limit are not shared.
 VOCAB_ALLOWED_DOMAINS = "begrepp.hagstrom.nu"
@@ -62,6 +71,8 @@ ECOSYSTEM_ALLOWED_DOMAINS = "raw.githubusercontent.com"
 TEMATRES_ALLOWED_DOMAINS = "vocabularyserver.com,terminologias.filo.uba.ar,vocab.hagstrom.nu"
 # The write test (src/services.ts, SKRIVPROV): only the test instance.
 SKRIVPROV_ALLOWED_DOMAINS = "vocab.hagstrom.nu"
+# The write demo (src/services.ts, DEMO): only the test instance.
+DEMO_ALLOWED_DOMAINS = "vocab.hagstrom.nu"
 TEMATRES_RATE_LIMIT_RPS = "5"
 TEMATRES_RATE_LIMIT_BURST = "1"
 TEMATRES_RATE_LIMIT_MAX_WAIT_MS = "10000"

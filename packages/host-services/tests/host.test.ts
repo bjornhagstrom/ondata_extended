@@ -1,6 +1,6 @@
 /**
- * The several-service Worker: four services from two real profiles (CKAN ecosystem and the TemaTres demo, public;
- * SKOS vocabulary Svada and the write test, private) in one Worker, kept apart by path and by engine. The network is replaced by answers recorded from begrepp.hagstrom.nu (the SKOS
+ * The several-service Worker: five services from two real profiles (CKAN ecosystem and the TemaTres demo, public;
+ * SKOS vocabulary Svada, the write test and the write demo, private) in one Worker, kept apart by path and by engine. The network is replaced by answers recorded from begrepp.hagstrom.nu (the SKOS
  * profile's fixtures); every request still passes the core's guards.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { __setDnsResolverForTests } from "@ondata-extended/core";
 import en from "../src/i18n/en.json";
 import sv from "../src/i18n/sv.json";
-import { ECOSYSTEM, SKRIVPROV, SKRIVPROV_VOCAB, SVADA, TEMATRES, VOCAB } from "../src/services.js";
+import { DEMO, DEMO_VOCAB, ECOSYSTEM, SKRIVPROV, SKRIVPROV_VOCAB, SVADA, TEMATRES, VOCAB } from "../src/services.js";
 
 const FIX = join(import.meta.dirname, "..", "..", "profile-skos", "tests", "fixtures", "tematres");
 const recorded = new Map<string, { body: string; contentType: string }>();
@@ -42,6 +42,7 @@ const schemeRequests = () => requested.filter(isScheme);
 
 const SECRET = "k3P_9xQ-vR7tW2yZ5bN8mL4hJ6gF1dSa0cE"; // 35 characters
 const SKRIVPROV_PATH = "w7Rt_2pQ-9xLm4Kd8vB3nY6hJ1gF5sA0zC"; // 34 characters
+const DEMO_PATH = "Dm4_xK8-pQ2wR7tY5nB3vL9hJ6gF1sA0zE"; // 34 characters
 const ENV = { VOCAB_ALLOWED_DOMAINS: "begrepp.hagstrom.nu", ECOSYSTEM_ALLOWED_DOMAINS: "raw.githubusercontent.com", SERVICES_VOCAB_PATH: SECRET,
   TEMATRES_ALLOWED_DOMAINS: "vocabularyserver.com,terminologias.filo.uba.ar,vocab.hagstrom.nu",
   VOCAB_RATE_LIMIT_ENABLED: "false", ECOSYSTEM_RATE_LIMIT_ENABLED: "false", TEMATRES_RATE_LIMIT_ENABLED: "false",
@@ -50,7 +51,11 @@ const ENV = { VOCAB_ALLOWED_DOMAINS: "begrepp.hagstrom.nu", ECOSYSTEM_ALLOWED_DO
   // Made up, and built so that no scanner needs an exception for this line.
   SKRIVPROV_WRITE_KEY: "9f8e7d6c".repeat(8),
   // The deployment's rate limiting binding for the write test's login; one that always lets through.
-  SKRIVPROV_LOGIN_LIMITER: { limit: async (_: { key: string }) => ({ success: true }) } };
+  SKRIVPROV_LOGIN_LIMITER: { limit: async (_: { key: string }) => ({ success: true }) },
+  SERVICES_DEMO_PATH: DEMO_PATH, DEMO_ALLOWED_DOMAINS: "vocab.hagstrom.nu", DEMO_RATE_LIMIT_ENABLED: "false",
+  DEMO_LOGIN_PASSWORD: "another-test-password-for-the-demo", DEMO_LOGIN_SIGNING_SECRET: "d3m0-s1gn1ng_for-tests-only-9876543210",
+  DEMO_WRITE_KEY: "0a1b2c3d".repeat(8),
+  DEMO_LOGIN_LIMITER: { limit: async (_: { key: string }) => ({ success: true }) } };
 
 let requested: string[] = [];
 let startedAt: { url: string; at: number }[] = [];
@@ -271,6 +276,8 @@ describe("visibility", () => {
       expect(text).not.toContain(SECRET);
       expect(text).not.toMatch(/svada|begrepp|skrivprov/i);
       expect(text).not.toContain(SKRIVPROV_PATH);
+      expect(text).not.toContain(DEMO_PATH);
+      expect(text).not.toMatch(/write demo|vocab\.hagstrom\.nu\/demo/i);
     }
   });
 
@@ -374,13 +381,91 @@ describe("the write test (skrivprov)", () => {
     expect(en.loginTooMany).toMatch(/wait a minute/i);
   });
 
-  it("is the only service with the change tools, for skrivprov only, with its key under the SKRIVPROV prefix", () => {
+  it("is, with the write demo, the only service with the change tools, for skrivprov only, with its key under the SKRIVPROV prefix", () => {
     const names = (setup: typeof VOCAB) => setup.profile.tools.map((t) => t.name);
     expect(names(SKRIVPROV)).toEqual(expect.arrayContaining(["vocab_propose_changes", "vocab_apply_changes", "vocab_change_status", "vocab_get_concept"]));
     for (const other of [VOCAB, TEMATRES, ECOSYSTEM]) expect(names(other).filter((n) => /change/.test(n)), other.id).toEqual([]);
+    expect(names(DEMO)).toEqual(names(SKRIVPROV));
     expect(SKRIVPROV.configPrefix).toBe("SKRIVPROV");
     expect(SKRIVPROV_VOCAB.map((v) => v.id)).toEqual(["skrivprov"]);
     expect(SKRIVPROV_VOCAB[0].ext.write).toEqual({ url: "https://vocab.hagstrom.nu/skrivprov/write.php", keySetting: "WRITE_KEY" });
     expect(SKRIVPROV_VOCAB[0].ext.snapshotUrl).toBeUndefined();
+  });
+});
+
+describe("the write demo", () => {
+  const mcp = `/${DEMO_PATH}/mcp`;
+  const list = () => post(mcp, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+  const register = (w: Awaited<ReturnType<typeof worker>>, path: string, env: Record<string, unknown> = ENV) => w.fetch(new Request(`https://s.example/${path}/register`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: ["https://claude.ai/api/mcp/auth_callback"], token_endpoint_auth_method: "none" })
+  }), env as typeof ENV);
+
+  it("lets no MCP request in without an access token, and points the client to its own login", async () => {
+    const w = await worker();
+    const res = await w.fetch(list(), ENV);
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toContain(`https://s.example/.well-known/oauth-protected-resource/${DEMO_PATH}/mcp`);
+    expect(requested).toEqual([]);
+  });
+
+  it("is off, like an unknown path, without any one of its own secrets, and the write test is not", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const missing of ["SERVICES_DEMO_PATH", "DEMO_LOGIN_PASSWORD", "DEMO_LOGIN_SIGNING_SECRET", "DEMO_LOGIN_LIMITER"]) {
+      const w = await worker();
+      expect((await w.fetch(list(), { ...ENV, [missing]: "" })).status, missing).toBe(404);
+      expect((await w.fetch(post(`/${SKRIVPROV_PATH}/mcp`, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }), { ...ENV, [missing]: "" })).status, missing).toBe(401);
+    }
+  });
+
+  it("shows its own login page, in English by default and in Swedish when asked, and never the write test's", async () => {
+    const w = await worker();
+    const { client_id } = await (await register(w, DEMO_PATH)).json() as { client_id: string };
+    const q = new URLSearchParams({ response_type: "code", client_id, redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state: "s" });
+    const english = await (await w.fetch(new Request(`https://s.example/${DEMO_PATH}/authorize?${q}`), ENV)).text();
+    expect(english).toContain(en.demoLoginTitle);
+    expect(english).toContain(en.demoLoginIntro);
+    expect(english).not.toMatch(/skrivprov|write test/i);
+    expect(english).not.toContain(ENV.DEMO_LOGIN_PASSWORD);
+    const swedish = await (await w.fetch(new Request(`https://s.example/${DEMO_PATH}/authorize?${q}&lang=sv`), ENV)).text();
+    expect(swedish).toContain(sv.demoLoginTitle);
+  });
+
+  it("does not take a client registered with the write test, nor the write test's password", async () => {
+    const w = await worker();
+    const { client_id } = await (await register(w, SKRIVPROV_PATH)).json() as { client_id: string };
+    const q = new URLSearchParams({ response_type: "code", client_id, redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state: "s" });
+    const page = await (await w.fetch(new Request(`https://s.example/${DEMO_PATH}/authorize?${q}`), ENV)).text();
+    expect(page).toContain(en.loginBadRequest);
+    const own = await (await register(w, DEMO_PATH)).json() as { client_id: string };
+    const body = new URLSearchParams({ response_type: "code", client_id: own.client_id, redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state: "s", password: ENV.SKRIVPROV_LOGIN_PASSWORD });
+    const res = await w.fetch(new Request(`https://s.example/${DEMO_PATH}/authorize`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body }), ENV);
+    expect(res.status).not.toBe(302);
+    expect(await res.text()).toContain(en.loginWrong);
+  });
+
+  it("counts password attempts on its own limiter", async () => {
+    const w = await worker();
+    const keys: string[] = [];
+    const env = { ...ENV, DEMO_LOGIN_LIMITER: { limit: async ({ key }: { key: string }) => { keys.push(key); return { success: false }; } } };
+    const { client_id } = await (await register(w, DEMO_PATH, env)).json() as { client_id: string };
+    const body = new URLSearchParams({ response_type: "code", client_id, redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state: "s", password: ENV.DEMO_LOGIN_PASSWORD });
+    const res = await w.fetch(new Request(`https://s.example/${DEMO_PATH}/authorize`, {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "CF-Connecting-IP": "198.51.100.4" }, body
+    }), env);
+    expect(res.status).toBe(429);
+    expect(keys).toEqual(["demo:198.51.100.4"]);
+  });
+
+  it("offers the change tools for the demo vocabulary only, read live, with its key under the DEMO prefix", () => {
+    expect(DEMO.configPrefix).toBe("DEMO");
+    expect(DEMO_VOCAB.map((v) => v.id)).toEqual(["demo"]);
+    expect(DEMO_VOCAB[0].baseUrl).toBe("https://vocab.hagstrom.nu/demo/");
+    expect(DEMO_VOCAB[0].ext.write).toEqual({ url: "https://vocab.hagstrom.nu/demo/write.php", keySetting: "WRITE_KEY" });
+    expect(DEMO_VOCAB[0].ext.snapshotUrl).toBeUndefined();
+    expect(DEMO.profile.tools.find((t) => t.name === "vocab_propose_changes")).toBeDefined();
   });
 });
