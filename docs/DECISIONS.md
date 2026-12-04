@@ -1349,4 +1349,13 @@ report. Revisit only if a portal is seen sending gzip without the header.
   R2) stays theirs to decide.
 - **Not public**: it is not listed on `/` or `/health`. Its address and password go to each tester by email, never in a
   GitHub thread; one password for all testers, so withdrawing one person's access means a new password for all.
+- **Reading by address**: like every SKOS service here, the demo also reads any TemaTres on its allowed host by base
+  URL, so its testers can read the other vocabularies on `vocab.hagstrom.nu` (among them the write test's Svada copy).
+  That exposes nothing new: those vocabularies are public on the web and through the public `/tematres/mcp` service.
+  Writing is limited to the id `demo`.
+- **Without the write key** the demo reads, and its change tools answer that changes are not offered, as the write
+  test does; only the path, the password, the signing secret and the limiter turn it off.
+- **Reviewed**: mcp-reviewer, 2026-12-04: no blocker. Fixed: tests for the demo's allowed redirect hosts and its
+  instructions, made-up test secrets built in code, three texts that still called the write test the only writing
+  service. Recorded above: reading by address and a missing key.
 - **Tried live**: not yet; after the deploy, tematres-test tries it through a connector before anyone else gets it.

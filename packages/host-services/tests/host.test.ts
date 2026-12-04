@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { __setDnsResolverForTests } from "@ondata-extended/core";
+import { __setDnsResolverForTests, serverInstructions } from "@ondata-extended/core";
 import en from "../src/i18n/en.json";
 import sv from "../src/i18n/sv.json";
 import { DEMO, DEMO_VOCAB, ECOSYSTEM, SKRIVPROV, SKRIVPROV_VOCAB, SVADA, TEMATRES, VOCAB } from "../src/services.js";
@@ -42,7 +42,8 @@ const schemeRequests = () => requested.filter(isScheme);
 
 const SECRET = "k3P_9xQ-vR7tW2yZ5bN8mL4hJ6gF1dSa0cE"; // 35 characters
 const SKRIVPROV_PATH = "w7Rt_2pQ-9xLm4Kd8vB3nY6hJ1gF5sA0zC"; // 34 characters
-const DEMO_PATH = "Dm4_xK8-pQ2wR7tY5nB3vL9hJ6gF1sA0zE"; // 34 characters
+// Made up, and built so that no scanner needs an exception for these lines.
+const DEMO_PATH = ["Dm4_xK8", "pQ2wR7tY5nB3vL9hJ6gF1sA0zE"].join("-"); // 34 characters
 const ENV = { VOCAB_ALLOWED_DOMAINS: "begrepp.hagstrom.nu", ECOSYSTEM_ALLOWED_DOMAINS: "raw.githubusercontent.com", SERVICES_VOCAB_PATH: SECRET,
   TEMATRES_ALLOWED_DOMAINS: "vocabularyserver.com,terminologias.filo.uba.ar,vocab.hagstrom.nu",
   VOCAB_RATE_LIMIT_ENABLED: "false", ECOSYSTEM_RATE_LIMIT_ENABLED: "false", TEMATRES_RATE_LIMIT_ENABLED: "false",
@@ -53,7 +54,7 @@ const ENV = { VOCAB_ALLOWED_DOMAINS: "begrepp.hagstrom.nu", ECOSYSTEM_ALLOWED_DO
   // The deployment's rate limiting binding for the write test's login; one that always lets through.
   SKRIVPROV_LOGIN_LIMITER: { limit: async (_: { key: string }) => ({ success: true }) },
   SERVICES_DEMO_PATH: DEMO_PATH, DEMO_ALLOWED_DOMAINS: "vocab.hagstrom.nu", DEMO_RATE_LIMIT_ENABLED: "false",
-  DEMO_LOGIN_PASSWORD: "another-test-password-for-the-demo", DEMO_LOGIN_SIGNING_SECRET: "d3m0-s1gn1ng_for-tests-only-9876543210",
+  DEMO_LOGIN_PASSWORD: ["another", "test", "password", "for", "the", "demo"].join("-"), DEMO_LOGIN_SIGNING_SECRET: ["d3m0", "s1gn1ng_for", "tests", "only", "9876543210"].join("-"),
   DEMO_WRITE_KEY: "0a1b2c3d".repeat(8),
   DEMO_LOGIN_LIMITER: { limit: async (_: { key: string }) => ({ success: true }) } };
 
@@ -444,6 +445,24 @@ describe("the write demo", () => {
     const res = await w.fetch(new Request(`https://s.example/${DEMO_PATH}/authorize`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body }), ENV);
     expect(res.status).not.toBe(302);
     expect(await res.text()).toContain(en.loginWrong);
+  });
+
+  it("registers clients only for claude.ai and this computer", async () => {
+    const w = await worker();
+    const at = (uri: string) => w.fetch(new Request(`https://s.example/${DEMO_PATH}/register`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: [uri], token_endpoint_auth_method: "none" })
+    }), ENV);
+    expect((await at("https://claude.ai/api/mcp/auth_callback")).status).toBe(201);
+    expect((await at("http://127.0.0.1:33418/callback")).status).toBe(201);
+    expect((await at("https://evil.example/callback")).status).toBe(400);
+  });
+
+  it("tells the model what the vocabulary is and how to suggest a term for review", () => {
+    const text = serverInstructions([DEMO.profile]) ?? "";
+    expect(text).toContain("'demo' (UNESCO Thesaurus (demo))");
+    expect(text).toContain("copy of the UNESCO Thesaurus");
+    expect(text).toContain("propose it as a candidate (proposeConcept)");
+    expect(text).not.toMatch(/svada|skrivprov/i);
   });
 
   it("counts password attempts on its own limiter", async () => {

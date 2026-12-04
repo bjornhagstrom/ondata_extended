@@ -234,7 +234,7 @@ export const SERVICES = [
   workerService(VOCAB, { secretPath: vocabSecretPath }),
   // Public since the issue to TemaTres's maintainer (docs/DECISIONS.md); private at a secret path before that.
   workerService(TEMATRES, { path: "tematres" }),
-  // Private, and behind a login: the only service that can write (docs/DECISIONS.md).
+  // Private, and behind a login: the write test, one of the two services that can write (docs/DECISIONS.md).
   workerService(SKRIVPROV, { secretPath: skrivprovSecretPath }, SKRIVPROV_LOGIN),
   // Private, and behind its own login: the write demo for people outside the project (docs/DECISIONS.md).
   workerService(DEMO, { secretPath: demoSecretPath }, DEMO_LOGIN)
