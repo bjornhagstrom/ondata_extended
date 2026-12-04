@@ -1326,5 +1326,8 @@ report. Revisit only if a portal is seen sending gzip without the header.
   the same `conceptRef` are refused (this held for plain `createConcept` before, too); a conflict line names the
   change it is about as sent, since a proposal makes the service's numbers differ from the model's; the result and
   the apply description say a candidate is not found by the reading tools until accepted; the limit of exactly 100
-  and the test table. Open: a recorded dry-run answer of the write test service for a proposal, as a fixture
-  (needs a call to that service), and a test of the telemetry count.
+  and the test table. Open: a test of the telemetry count.
+- **Tried live**, 2026-12-04: after the deploy, tematres-test sent the three operations through the connector (dry
+  run, 0 conflicts); then, with Björn's ok, one `proposeConcept` was sent through the real engine from Björn's
+  computer (dry run only, never applied): 3 changes, 0 conflicts, the status from accepted to candidate. The raw
+  answer is recorded as a fixture (`tests/fixtures/write/propose-candidate-dryrun.body`) with a test that reads it.
