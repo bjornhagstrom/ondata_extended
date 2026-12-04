@@ -18,5 +18,7 @@
   "loginWrong": "Wrong password.",
   "loginTooMany": "Too many attempts from this address. Wait a minute and try again.",
   "loginBadRequest": "This login request cannot be used. Start the login again from your MCP client.",
-  "loginSendsTo": "After logging in you are sent to"
+  "loginSendsTo": "After logging in you are sent to",
+  "demoLoginTitle": "Log in to the write demo",
+  "demoLoginIntro": "This service can change the demo vocabulary, a test copy of the UNESCO Thesaurus. Type the password to let your MCP client in; it stays logged in as long as it is used at least every 90 days."
 }

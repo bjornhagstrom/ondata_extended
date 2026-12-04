@@ -1331,3 +1331,31 @@ report. Revisit only if a portal is seen sending gzip without the header.
   run, 0 conflicts); then, with Björn's ok, one `proposeConcept` was sent through the real engine from Björn's
   computer (dry run only, never applied): 3 changes, 0 conflicts, the status from accepted to candidate. The raw
   answer is recorded as a fixture (`tests/fixtures/write/propose-candidate-dryrun.body`) with a test that reads it.
+
+## 2026-12-04: A write demo for people outside the project
+
+- **Why**: the recommender flow (a term proposed as a candidate, accepted or rejected by an editor in TemaTres) is to
+  be tried by people outside the project, the TemaTres maintainer first. The write test cannot be handed out: it is a
+  copy of Svada, and its one password is shared by everyone who uses it.
+- **What**: a fifth service in the services Worker, `demo`, built like the write test: its own secret path
+  (`SERVICES_DEMO_PATH`), its own login (`DEMO_LOGIN_PASSWORD`, `DEMO_LOGIN_SIGNING_SECRET`, the attempt limiter
+  `DEMO_LOGIN_LIMITER`), its own engine allowed to reach only `vocab.hagstrom.nu`, and the change tools for one
+  vocabulary: a copy of the UNESCO Thesaurus (English, CC BY-SA 3.0 IGO) at `vocab.hagstrom.nu/demo/`, set up by
+  tematres-test with its own tables and its own write key (`DEMO_WRITE_KEY`). A token or client of one login never
+  opens the other, since each signs with its own secret. The login page has its own title and text, in English by
+  default. The server's instructions point to `proposeConcept` for suggesting a term.
+- **Full tool set**: Björn's decision, 2026-12-04: the demo offers every change operation, not only `proposeConcept`;
+  the maintainer judges whether that is good. A server-side flag that makes new concepts candidates (tematres-test's
+  R2) stays theirs to decide.
+- **Not public**: it is not listed on `/` or `/health`. Its address and password go to each tester by email, never in a
+  GitHub thread; one password for all testers, so withdrawing one person's access means a new password for all.
+- **Reading by address**: like every SKOS service here, the demo also reads any TemaTres on its allowed host by base
+  URL, so its testers can read the other vocabularies on `vocab.hagstrom.nu` (among them the write test's Svada copy).
+  That exposes nothing new: those vocabularies are public on the web and through the public `/tematres/mcp` service.
+  Writing is limited to the id `demo`.
+- **Without the write key** the demo reads, and its change tools answer that changes are not offered, as the write
+  test does; only the path, the password, the signing secret and the limiter turn it off.
+- **Reviewed**: mcp-reviewer, 2026-12-04: no blocker. Fixed: tests for the demo's allowed redirect hosts and its
+  instructions, made-up test secrets built in code, three texts that still called the write test the only writing
+  service. Recorded above: reading by address and a missing key.
+- **Tried live**: not yet; after the deploy, tematres-test tries it through a connector before anyone else gets it.

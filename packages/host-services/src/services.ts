@@ -11,7 +11,7 @@ import type { VocabExt } from "@ondata-extended/profile-skos";
 import en from "./i18n/en.json";
 import sv from "./i18n/sv.json";
 
-export type Env = ConfigSource & { ANALYTICS?: AnalyticsEngineDataset; SKRIVPROV_LOGIN_LIMITER?: AttemptLimiter };
+export type Env = ConfigSource & { ANALYTICS?: AnalyticsEngineDataset; SKRIVPROV_LOGIN_LIMITER?: AttemptLimiter; DEMO_LOGIN_LIMITER?: AttemptLimiter };
 
 interface ServiceSetup {
   id: string;
@@ -79,6 +79,21 @@ export const SKRIVPROV_VOCAB: InstanceEntry<VocabExt>[] = [{
   }
 }];
 
+/**
+ * The write demo: a copy of the UNESCO Thesaurus (English labels and notes, CC BY-SA 3.0 IGO, attribution in its rights
+ * field) on the project's test instance (vocab.hagstrom.nu/demo/, own tables), for people outside the project to try
+ * the change tools on, among them proposing a term as a candidate for an editor to review. Written through the
+ * instance's write API (tematres-test's write.php), read live, never from a snapshot. The API key is the secret
+ * DEMO_WRITE_KEY; nothing else on the instance can be written with it.
+ */
+export const DEMO_VOCAB: InstanceEntry<VocabExt>[] = [{
+  id: "demo", baseUrl: "https://vocab.hagstrom.nu/demo/",
+  ext: {
+    adapter: "tematres", defaultLang: "en", title: "UNESCO Thesaurus (demo)", conceptUriBase: "https://vocab.hagstrom.nu/demo/skos/",
+    noteTypes: { CH: "changeNote" }, write: { url: "https://vocab.hagstrom.nu/demo/write.php", keySetting: "WRITE_KEY" }
+  }
+}];
+
 export const VOCAB: ServiceSetup = {
   id: "vocab", name: "vocab-mcp-server", version: VOCAB_VERSION, profile: createSkosProfile({
     vocabularies: SVADA,
@@ -106,6 +121,17 @@ export const SKRIVPROV: ServiceSetup = {
       "out. Change it only as the user asks, with the change tools, and show every proposal to the user before it is applied."
   }),
   configPrefix: "SKRIVPROV", keyArgs: ["query", "prefix", "id", "batch_id"]
+};
+export const DEMO: ServiceSetup = {
+  id: "demo", name: "vocab-write-demo-mcp-server", version: VOCAB_VERSION, profile: createSkosProfile({
+    vocabularies: DEMO_VOCAB,
+    offerChanges: true,
+    instructions: "demo is a copy of the UNESCO Thesaurus (English) on a test server, on which changes are tried out. Change " +
+      "it only as the user asks, with the change tools, and show every proposal to the user before it is applied. To suggest " +
+      "a new term for an editor to review, propose it as a candidate (proposeConcept), with its suggested broader concept " +
+      "and a short definition in its note."
+  }),
+  configPrefix: "DEMO", keyArgs: ["query", "prefix", "id", "batch_id"]
 };
 export const ECOSYSTEM: ServiceSetup = {
   id: "ecosystem", name: "ckan-ecosystem-mcp-server", version: ECOSYSTEM_VERSION, profile: createEcosystemProfile(), configPrefix: "ECOSYSTEM",
@@ -155,13 +181,23 @@ export function workerService(setup: ServiceSetup, where: { path: string } | { s
 /** The private path of the write test, from the secret SERVICES_SKRIVPROV_PATH. */
 export const skrivprovSecretPath = (env: Env) => createConfig(env, ["SERVICES"]).get("SKRIVPROV_PATH");
 
-/** The login page in the language the request asks for (?lang=, then Accept-Language), from the language files. */
-export function loginPage(request: Request): LoginPageText {
-  const q = new URL(request.url).searchParams.get("lang");
-  const lang = q === "sv" || q === "en" ? q : /^sv\b/i.test(request.headers.get("accept-language") ?? "") ? "sv" : "en";
-  const t = lang === "sv" ? sv : en;
-  return { lang, title: t.loginTitle, intro: t.loginIntro, password: t.loginPassword, submit: t.loginSubmit, wrong: t.loginWrong, tooMany: t.loginTooMany, badRequest: t.loginBadRequest, sendsTo: t.loginSendsTo };
+type LoginKeys = { title: "loginTitle" | "demoLoginTitle"; intro: "loginIntro" | "demoLoginIntro" };
+
+/**
+ * A service's login page in the language the request asks for (?lang=, then Accept-Language), from the language files;
+ * the title and the introduction are the service's own.
+ */
+export function loginPageFor(keys: LoginKeys): (request: Request) => LoginPageText {
+  return (request) => {
+    const q = new URL(request.url).searchParams.get("lang");
+    const lang = q === "sv" || q === "en" ? q : /^sv\b/i.test(request.headers.get("accept-language") ?? "") ? "sv" : "en";
+    const t = lang === "sv" ? sv : en;
+    return { lang, title: t[keys.title], intro: t[keys.intro], password: t.loginPassword, submit: t.loginSubmit, wrong: t.loginWrong, tooMany: t.loginTooMany, badRequest: t.loginBadRequest, sendsTo: t.loginSendsTo };
+  };
 }
+
+/** The write test's login page. */
+export const loginPage = loginPageFor({ title: "loginTitle", intro: "loginIntro" });
 
 /**
  * The write test's login (core login.ts): the password SKRIVPROV_LOGIN_PASSWORD, typed once per client; tokens signed
@@ -177,13 +213,31 @@ export const SKRIVPROV_LOGIN: ServiceLogin<Env> = {
   redirectHosts: ["claude.ai", "localhost", "127.0.0.1"]
 };
 
+/** The private path of the write demo, from the secret SERVICES_DEMO_PATH. */
+export const demoSecretPath = (env: Env) => createConfig(env, ["SERVICES"]).get("DEMO_PATH");
+
+/**
+ * The write demo's login, like the write test's but with its own secrets (DEMO_LOGIN_PASSWORD,
+ * DEMO_LOGIN_SIGNING_SECRET) and its own attempt limiter, so a password or a token of one never opens the other.
+ */
+export const DEMO_LOGIN: ServiceLogin<Env> = {
+  password: (env) => createConfig(env, ["DEMO"]).get("LOGIN_PASSWORD"),
+  signingSecret: (env) => createConfig(env, ["DEMO"]).get("LOGIN_SIGNING_SECRET"),
+  page: loginPageFor({ title: "demoLoginTitle", intro: "demoLoginIntro" }),
+  // Five password attempts a minute per address (wrangler.toml, [[ratelimits]]).
+  attemptLimiter: (env) => env.DEMO_LOGIN_LIMITER,
+  redirectHosts: ["claude.ai", "localhost", "127.0.0.1"]
+};
+
 export const SERVICES = [
   workerService(ECOSYSTEM, { path: "ecosystem" }),
   workerService(VOCAB, { secretPath: vocabSecretPath }),
   // Public since the issue to TemaTres's maintainer (docs/DECISIONS.md); private at a secret path before that.
   workerService(TEMATRES, { path: "tematres" }),
-  // Private, and behind a login: the only service that can write (docs/DECISIONS.md).
-  workerService(SKRIVPROV, { secretPath: skrivprovSecretPath }, SKRIVPROV_LOGIN)
+  // Private, and behind a login: the write test, one of the two services that can write (docs/DECISIONS.md).
+  workerService(SKRIVPROV, { secretPath: skrivprovSecretPath }, SKRIVPROV_LOGIN),
+  // Private, and behind its own login: the write demo for people outside the project (docs/DECISIONS.md).
+  workerService(DEMO, { secretPath: demoSecretPath }, DEMO_LOGIN)
 ];
 
 /** What the landing page says about a public service. */
