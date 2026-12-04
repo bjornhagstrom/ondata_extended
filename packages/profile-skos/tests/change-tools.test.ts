@@ -685,6 +685,25 @@ describe("the change tools", () => {
     expect(r.text).toContain("- Change 4 (New alternative label, concept `18`): labelExists:");
   });
 
+  it("reads the write API's recorded dry run of one proposed concept as three changes and no conflict", async () => {
+    // Recorded live from the write test service on 2026-12-04: one proposeConcept, sent through the real engine.
+    handler = () => new Response(readFileSync(join(WRITE_FIX, "propose-candidate-dryrun.body"), "utf8"), { headers: { "content-type": "application/json" } });
+    const operations = [{
+      op: "proposeConcept", conceptRef: "kandidat", prefLabel: "Provterm kandidatflöde", noteType: "NA", lang: "sv",
+      paragraphs: ["Föreslagen överordnad: Teknik (id 64).", "Testdefinition för en fixtur; ska inte godkännas."]
+    }];
+    const r = await call(await client(), "vocab_propose_changes", { ...BATCH, operations });
+    expect(r.isError, r.text).toBe(false);
+    expect(JSON.parse(calls[0].body!).operations.map((o: { op: string }) => o.op)).toEqual(["createConcept", "addNote", "setStatus"]);
+    expect(r.text).toContain("- **Batch id**: `e5050a024a2f9e8be0aecc8d8316fa7f`");
+    expect(r.text).toContain("- **Changes**: 3");
+    expect(r.text).toContain("- **Conflicts**: 0");
+    expect(r.text).toContain("## 2. New note — Provterm kandidatflöde (new, `kandidat`)");
+    expect(r.text).toContain("Föreslagen överordnad: Teknik (id 64).");
+    expect(r.text).toContain("## 3. Status changed — Provterm kandidatflöde (new, `kandidat`)");
+    expect(r.text).toContain("status: kandidat");
+  });
+
   it("says after a write that a candidate is not found by the reading tools until accepted", async () => {
     const tools = (await (await client()).listTools()).tools;
     expect(tools.find((t) => t.name === "vocab_apply_changes")!.description).toContain("a candidate is not found until an editor accepts it");
