@@ -24,13 +24,13 @@ const YSO: InstanceEntry<VocabExt>[] = [{ id: "yso", baseUrl: REST, ext: { adapt
 
 let requested: URL[] = [];
 /** Answers that replace the recordings for one test, by endpoint. */
-const overrides = new Map<string, () => Response>();
+const overrides = new Map<string, (url: URL) => Response>();
 const json = (body: string, status = 200) => new Response(body, { status, headers: { "content-type": "application/json; charset=utf-8" } });
 
 function answer(url: URL): Response {
   const endpoint = url.pathname.slice(new URL(REST).pathname.length);
   const override = overrides.get(endpoint);
-  if (override) return override();
+  if (override) return override(url);
   const uri = url.searchParams.get("uri");
   if (uri && uri !== BIG_DATA) return new Response(fixture("data-missing"), { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   switch (endpoint) {
@@ -151,7 +151,49 @@ describe("the Skosmos adapter", () => {
     expect(hits.capped).toBe(true);
     expect((await call(c, "vocab_search_concepts", { query: "data" })).text).toContain("The service stopped at its limit");
     const q = asked("search")[0].searchParams;
-    expect([q.get("query"), q.get("labellang"), q.get("lang"), q.get("maxhits")]).toEqual(["*data*", "en", null, "200"]);
+    expect([q.get("query"), q.get("labellang"), q.get("lang"), q.get("maxhits"), q.get("unique")]).toEqual(["*data*", "en", null, "200", "true"]);
+    // The recording has several rows per concept (as from an installation that ignores `unique`): still one hit each.
+    expect(raw.length).toBeGreaterThan(ids.length);
+  });
+
+  /** A search answer of these rows (uri under the YSO base, preferred label, the label that matched). */
+  const rows = (...r: [string, string, string?][]) =>
+    json(JSON.stringify({ uri: "", results: r.map(([id, pref, alt]) => ({ uri: `${BASE}${id}`, type: ["skos:Concept"], prefLabel: pref, lang: "en", ...(alt ? { altLabel: alt } : {}) })) }));
+
+  it("asks a phrase that found nothing once more by its longest word, and keeps the rows whose label holds the phrase", async () => {
+    // As on a Lucene text index: a phrase with a wildcard finds nothing, a single word does.
+    overrides.set("search", (url) => {
+      const q = url.searchParams.get("query");
+      if (q === "*computerized*") return rows(["c1", "Library automation", "Computerized documentation"], ["c1", "Library automation", "Computerized libraries"], ["c2", "Catalogues", "Computerized catalogues"]);
+      return rows();
+    });
+    const c = await client();
+    const hits = await asJson(c, "vocab_search_concepts", { query: "Computerized  Libraries" });
+    expect(hits.concepts.map((h: { id: string; matchedLabel?: string }) => [h.id, h.matchedLabel])).toEqual([["c1", "Computerized libraries"]]);
+    const qs = asked("search").map((u) => [u.searchParams.get("query"), u.searchParams.get("unique")]);
+    // The second request lists every matching label (no `unique`), since the one holding the phrase may not be shown.
+    expect(qs).toEqual([["*Computerized  Libraries*", "true"], ["*computerized*", null]]);
+  });
+
+  it("suggests from the longest word when a phrase found nothing, keeping labels that start with the phrase", async () => {
+    overrides.set("search", (url) => (url.searchParams.get("query") === "library*"
+      ? rows(["c1", "Library automation"], ["c3", "Library administration"], ["c4", "Library", "Library automation systems"])
+      : rows()));
+    const suggested = await asJson(await client(), "vocab_suggest", { prefix: "library aut" });
+    expect(suggested.concepts.map((h: { id: string }) => h.id)).toEqual(["c1", "c4"]);
+    expect(suggested.capped).toBe(false);
+    expect(asked("search").map((u) => u.searchParams.get("query"))).toEqual(["library aut*", "library*"]);
+  });
+
+  it("asks only once when one word found nothing, or when a phrase found something", async () => {
+    overrides.set("search", () => rows());
+    const c = await client();
+    expect((await asJson(c, "vocab_search_concepts", { query: "nothing" })).concepts).toEqual([]);
+    expect(asked("search")).toHaveLength(1);
+    overrides.set("search", () => rows(["c1", "big data"]));
+    requested = [];
+    expect((await asJson(c, "vocab_search_concepts", { query: "big data" })).concepts).toHaveLength(1);
+    expect(asked("search")).toHaveLength(1);
   });
 
   it("suggests by prefix, and calls a list of 50 rows capped though fewer concepts remain", async () => {
@@ -162,7 +204,7 @@ describe("the Skosmos adapter", () => {
     expect(suggested.count).toBe(new Set(rows.map((r) => r.uri)).size);
     expect(suggested.capped).toBe(true);
     const q = asked("search")[0].searchParams;
-    expect([q.get("query"), q.get("labellang"), q.get("maxhits")]).toEqual(["dat*", "en", "50"]);
+    expect([q.get("query"), q.get("labellang"), q.get("maxhits"), q.get("unique")]).toEqual(["dat*", "en", "50", "true"]);
   });
 
   it("lists broader, narrower, related and top concepts from their endpoints", async () => {

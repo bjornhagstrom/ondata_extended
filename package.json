@@ -25,7 +25,7 @@
     "deploy:vocab": "npm run build:worker -w @ondata-extended/host-vocab && WRANGLER_SEND_METRICS=false wrangler deploy -c packages/host-vocab/wrangler.toml",
     "deploy:vocab:production": "npm run build:worker -w @ondata-extended/host-vocab && WRANGLER_SEND_METRICS=false wrangler deploy -c packages/host-vocab/wrangler.toml --env production",
     "smoke:ecosystem": "npm run build && node scripts/smoke-ecosystem.mjs",
-    "smoke:skos-adapters": "SKOS_LIVE=1 vitest run --silent=false packages/profile-skos/tests/live-adapters.test.ts",
+    "smoke:skos-adapters": "SKOS_LIVE=1 vitest run --silent=false --reporter=verbose packages/profile-skos/tests/live-adapters.test.ts",
     "build:ecosystem-index": "node scripts/build-ckan-ecosystem-index.mjs",
     "deploy:ecosystem": "npm run build:worker -w @ondata-extended/host-ckan-ecosystem && WRANGLER_SEND_METRICS=false wrangler deploy -c packages/host-ckan-ecosystem/wrangler.toml",
     "deploy:services": "npm run build:worker -w @ondata-extended/host-services && WRANGLER_SEND_METRICS=false wrangler deploy -c packages/host-services/wrangler.toml"

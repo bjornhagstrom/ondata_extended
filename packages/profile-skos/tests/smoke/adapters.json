@@ -1,10 +1,12 @@
 {
-  "about": "Known answers for the SKOS profile's Skosmos and KB adapters against the live services (Finto's YSO, id.kb.se's Svenska ämnesord). Run with: npm run smoke:skos-adapters. Each case calls one tool through MCP and checks which concept comes back. Answers confirmed live on 2026-12-07.",
+  "about": "Known answers for the SKOS profile's Skosmos and KB adapters against the live services: three Skosmos installations (Finto's YSO, UNESCO's own UNESCO Thesaurus, FAO's AGROVOC) and id.kb.se's Svenska ämnesord. Run with: npm run smoke:skos-adapters. Each case calls one tool through MCP and checks which concept comes back. Answers confirmed live on 2026-12-07.",
   "vocabularies": [
     { "id": "yso", "baseUrl": "https://api.finto.fi/rest/v1/yso/", "ext": { "adapter": "skosmos", "conceptUriBase": "http://www.yso.fi/onto/yso/", "defaultLang": "en" } },
-    { "id": "sao", "baseUrl": "https://id.kb.se/term/sao", "ext": { "adapter": "kb" } }
+    { "id": "sao", "baseUrl": "https://id.kb.se/term/sao", "ext": { "adapter": "kb" } },
+    { "id": "unesco", "baseUrl": "https://vocabularies.unesco.org/rest/v1/unesco/", "ext": { "adapter": "skosmos", "conceptUriBase": "http://vocabularies.unesco.org/thesaurus/", "defaultLang": "en" } },
+    { "id": "agrovoc", "baseUrl": "https://agrovoc.fao.org/browse/rest/v1/agrovoc/", "ext": { "adapter": "skosmos", "conceptUriBase": "http://aims.fao.org/aos/agrovoc/", "defaultLang": "en" } }
   ],
-  "allowedDomains": "api.finto.fi,id.kb.se",
+  "allowedDomains": "api.finto.fi,id.kb.se,vocabularies.unesco.org,agrovoc.fao.org",
   "cases": [
     { "name": "yso scheme info", "tool": "vocab_scheme_info", "args": { "vocab": "yso" }, "expect": { "jsonPath": "scheme.title", "equals": "YSO - General Finnish ontology" } },
     { "name": "yso search on a Finnish alternative label", "tool": "vocab_search_concepts", "args": { "vocab": "yso", "query": "massadata" }, "expect": { "jsonPath": "concepts", "containsId": "p27202" } },
@@ -31,6 +33,22 @@
     { "name": "sao related", "tool": "vocab_related", "args": { "vocab": "sao", "id": "RUP" }, "expect": { "jsonPath": "concepts", "containsId": "UML" } },
     { "name": "sao no top concepts", "tool": "vocab_top_concepts", "args": { "vocab": "sao" }, "expect": { "jsonPath": "concepts", "length": 0 } },
     { "name": "sao random concept", "tool": "vocab_random_concept", "args": { "vocab": "sao" }, "expect": { "jsonPath": "concept.uri", "startsWith": "https://id.kb.se/term/sao/" } },
-    { "name": "sao unknown concept", "tool": "vocab_get_concept", "args": { "vocab": "sao", "id": "Finns inte alls xyz" }, "expect": { "isError": true, "textContains": "No concept with id" } }
+    { "name": "sao unknown concept", "tool": "vocab_get_concept", "args": { "vocab": "sao", "id": "Finns inte alls xyz" }, "expect": { "isError": true, "textContains": "No concept with id" } },
+
+    { "name": "unesco scheme info", "tool": "vocab_scheme_info", "args": { "vocab": "unesco" }, "expect": { "jsonPath": "scheme.title", "equals": "UNESCO Thesaurus" } },
+    { "name": "unesco search on a phrase, asked again by its longest word", "tool": "vocab_search_concepts", "args": { "vocab": "unesco", "query": "computerized libraries" }, "expect": { "jsonPath": "concepts", "containsId": "concept2730" } },
+    { "name": "unesco suggest on a phrase", "tool": "vocab_suggest", "args": { "vocab": "unesco", "prefix": "library aut" }, "expect": { "jsonPath": "concepts", "firstId": "concept2730" } },
+    { "name": "unesco concept", "tool": "vocab_get_concept", "args": { "vocab": "unesco", "id": "concept2730" }, "expect": { "jsonPath": "concept.prefLabel", "equals": "Library automation" } },
+    { "name": "unesco broader", "tool": "vocab_broader", "args": { "vocab": "unesco", "id": "concept2730" }, "expect": { "jsonPath": "concepts", "containsId": "concept520" } },
+    { "name": "unesco related", "tool": "vocab_related", "args": { "vocab": "unesco", "id": "concept2730" }, "expect": { "jsonPath": "concepts", "containsId": "concept2727" } },
+    { "name": "unesco top concepts", "tool": "vocab_top_concepts", "args": { "vocab": "unesco" }, "expect": { "jsonPath": "concepts", "containsId": "concept460" } },
+    { "name": "unesco unknown concept", "tool": "vocab_get_concept", "args": { "vocab": "unesco", "id": "concept999999" }, "expect": { "isError": true, "textContains": "No concept with id" } },
+
+    { "name": "agrovoc scheme info", "tool": "vocab_scheme_info", "args": { "vocab": "agrovoc" }, "expect": { "jsonPath": "scheme.title", "equals": "AGROVOC Multilingual Thesaurus" } },
+    { "name": "agrovoc search in a vocabulary of 42 languages", "tool": "vocab_search_concepts", "args": { "vocab": "agrovoc", "query": "corn" }, "expect": { "jsonPath": "concepts", "containsId": "c_12332" } },
+    { "name": "agrovoc suggest", "tool": "vocab_suggest", "args": { "vocab": "agrovoc", "prefix": "big dat" }, "expect": { "jsonPath": "concepts", "firstId": "c_7c4a6cf2" } },
+    { "name": "agrovoc concept by URI", "tool": "vocab_get_concept", "args": { "id": "http://aims.fao.org/aos/agrovoc/c_12332" }, "expect": { "jsonPath": "concept.broader", "containsId": "c_1474" } },
+    { "name": "agrovoc narrower", "tool": "vocab_narrower", "args": { "vocab": "agrovoc", "id": "c_12332" }, "expect": { "jsonPath": "concepts", "containsId": "c_7552" } },
+    { "name": "agrovoc top concepts", "tool": "vocab_top_concepts", "args": { "vocab": "agrovoc" }, "expect": { "jsonPath": "concepts", "containsId": "c_4788" } }
   ]
 }

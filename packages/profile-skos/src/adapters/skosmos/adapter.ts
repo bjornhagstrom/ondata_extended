@@ -88,7 +88,7 @@ const isCollection = (types: string[]) => types.some((t) => /(^|[#/:])Collection
  * hidden label is never shown as the match.
  * Collections are left out. `capped` when the rows reached the limit asked for, so the list may be cut.
  */
-function hitsFrom(instance: VocabularyInstance, answer: Record<string, unknown> | null, maxRows: number): HitList {
+function hitsFrom(instance: VocabularyInstance, answer: Record<string, unknown> | null, maxRows: number, keep?: (row: Record<string, unknown>) => boolean): HitList {
   const byUri = new Map<string, SearchHit & { onPref: boolean }>();
   const rows = many(answer?.results);
   for (const x of rows) {
@@ -96,7 +96,7 @@ function hitsFrom(instance: VocabularyInstance, answer: Record<string, unknown> 
     const r = x as Record<string, unknown>;
     if (typeof r.uri !== "string") continue;
     const types = typesOf(r.type);
-    if (isCollection(types)) continue;
+    if (isCollection(types) || (keep && !keep(r))) continue;
     // A row matched on the preferred label shown has no altLabel, hiddenLabel or matchedPrefLabel (a preferred label in
     // another language, which counts as another label here).
     const other = typeof r.altLabel === "string" ? r.altLabel : typeof r.matchedPrefLabel === "string" ? r.matchedPrefLabel : undefined;
@@ -120,6 +120,30 @@ function hitsFrom(instance: VocabularyInstance, answer: Record<string, unknown> 
   const hits: HitList = [...byUri.values()].map(({ onPref: _onPref, ...hit }) => hit);
   if (rows.length >= maxRows) hits.capped = true;
   return hits;
+}
+
+const LABEL_FIELDS = ["prefLabel", "altLabel", "hiddenLabel", "matchedPrefLabel"] as const;
+/** Lower case, without wildcards, single spaces: how a query and a label are compared here. */
+const folded = (v: string) => v.replace(/[*?]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Some installations find nothing for a phrase with a wildcard (`*library automation*` on a Lucene text index), though
+ * they find each word. So a phrase of several words that found nothing is asked once more by its longest word, and the
+ * rows are kept whose label holds the phrase (`search`) or starts with it (`suggest`). One request more, only when the
+ * first found nothing.
+ */
+async function byLongestWord(ctx: EngineContext, instance: VocabularyInstance, text: string, labellang: string | undefined, mode: "search" | "suggest"): Promise<HitList | null> {
+  const phrase = folded(text);
+  const words = phrase.split(" ").filter(Boolean);
+  if (words.length < 2) return null;
+  const longest = words.reduce((a, b) => (b.length > a.length ? b : a));
+  const query = mode === "suggest" && longest === words[0] ? `${longest}*` : `*${longest}*`;
+  const holds = (label: string) => (mode === "search" ? label.includes(phrase) : label.startsWith(phrase));
+  const keep = (r: Record<string, unknown>) => LABEL_FIELDS.some((f) => typeof r[f] === "string" && holds(folded(r[f] as string)));
+  // Without `unique`: one row per matching label, since the label that holds the phrase may not be the one a unique
+  // row shows.
+  const answer = await callRest(ctx, instance.baseUrl, "search", { query, labellang, maxhits: String(MAX_HITS) });
+  return hitsFrom(instance, answer, MAX_HITS, keep);
 }
 
 /** Text from a typed or plain literal (`dct:created` is `{ type, value }`). */
@@ -167,17 +191,27 @@ export const skosmosAdapter: VocabularyAdapter = {
     };
   },
 
-  // Labels in every language are searched (`lang` would limit that); `labellang` picks the labels shown.
+  // Labels in every language are searched (`lang` would limit that); `labellang` picks the labels shown. `unique` asks
+  // for one row per concept, so a vocabulary with many languages fills the limit with concepts, not with one concept's
+  // labels (an installation that ignores it still gets one hit per concept, see hitsFrom).
   async search(ctx, instance, query) {
     uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const labellang = await langOf(ctx, instance);
-    return hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `*${query}*`, labellang, maxhits: String(MAX_HITS) }), MAX_HITS);
+    const hits = hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `*${query}*`, labellang, maxhits: String(MAX_HITS), unique: "true" }), MAX_HITS);
+    return hits.length ? hits : ((await byLongestWord(ctx, instance, query, labellang, "search")) ?? hits);
   },
 
   async suggest(ctx, instance, prefix) {
     uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const labellang = await langOf(ctx, instance);
-    return hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `${prefix}*`, labellang, maxhits: String(MAX_SUGGESTIONS) }), MAX_SUGGESTIONS);
+    const hits = hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `${prefix}*`, labellang, maxhits: String(MAX_SUGGESTIONS), unique: "true" }), MAX_SUGGESTIONS);
+    if (hits.length) return hits;
+    const again = await byLongestWord(ctx, instance, prefix, labellang, "suggest");
+    if (!again) return hits;
+    // At most as many suggestions as asked for; capped when the second answer was, or had more.
+    const out: HitList = again.slice(0, MAX_SUGGESTIONS);
+    if (again.capped || again.length > MAX_SUGGESTIONS) out.capped = true;
+    return out;
   },
 
   async getConcept(ctx, instance, id) {
