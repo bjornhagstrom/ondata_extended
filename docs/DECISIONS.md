@@ -1481,14 +1481,28 @@ report. Revisit only if a portal is seen sending gzip without the header.
   free text covers every field, so each word is sent as a prefix and only concepts with a matching label are kept;
   `capped` when the service had more than the page (100 for a search, 50 for suggestions; a full description is about
   5 kB, and KB's shorter "chips" form drops the non-preferred labels the match needs). A random concept is one at a
-  random offset in the scheme, past the cache. Read only: no change tools.
+  random offset in the scheme, past the cache. Only a URI under the vocabulary's base is ever read: the base is compared
+  before the term is decoded, and a concept outside it (an id that is a whole URI, a broader concept or a random pick
+  elsewhere) is "not found", never a request. The scheme's record dates are left out: they say when KB loaded the
+  scheme's description, not when its concepts changed. Read only: no change tools.
 - **Top concepts**: none listed. About half of Svenska ämnesord's 35,000 concepts have no broader one, so a list of
   them would be the vocabulary, not a top level; the tool's description says so for these vocabularies (`texts`).
-- **Contract**: unchanged. The adapter uses what Skosmos added (`HitList.capped`, `idFromUri`) and `texts` for its
-  top-concept sentence, error hint and a line for compound, geographic and time headings (our words, by KB's type).
+- **Contract**: one optional addition, `AdapterTexts.search`, a sentence for vocab_search_concepts' description: here,
+  that a word is found from its start only, so the model tries another form before saying a concept is missing. The
+  adapter otherwise uses what Skosmos added (`HitList.capped`, `idFromUri`) and `texts` for its top-concept sentence,
+  error hint and a line for compound, geographic and time headings (our words, by KB's type).
 - **Fixtures**: answers recorded from id.kb.se on 2026-12-07 (eight GET requests, two seconds apart, with an honest
   user agent), each `.meta.json` naming its request and status; cycles, other kinds of heading and errors are tested
   with synthetic answers. KB's authority records are CC0 (KB's Libris data page, read on 2026-12-07); in `NOTICE.md`.
 - **Not done**: no deployment lists a KB vocabulary yet (a host adds one and allows `id.kb.se`); a word inside a
   label is found only from its start ("data" finds "Öppna data" and "Databaser", not "Metadata"); the path follows
-  one broader chain where a concept has several; KB's other filters (collections, kinds of heading) are not used.
+  one broader chain where a concept has several; a concept outside the vocabulary's base can be listed but not
+  opened; KB's other filters (collections, kinds of heading) are not used.
+- **Reviewed**: mcp-reviewer, 2026-12-07. Blocker fixed: a percent-encoded URL inside a concept URI of the vocabulary
+  (`…/sao/https%3A%2F%2F…`) was decoded into an id and requested as it was, so a concept elsewhere (or any URL the
+  core let through) was answered as one of this vocabulary's; now the base is compared before decoding and nothing
+  outside it is read. Also fixed: labels matched against the words as sent (a `*` or a double space emptied the
+  list); the random pick really past the cache; every cached answer (count, search, description) only when it has
+  the expected shape; the search description's sentence; the scheme's load dates left out; a heading kind looked up
+  only among our own; tests for each, and for the URI base override, the path's limit and an unreadable broader
+  concept, labels and notes by language, an empty vocabulary.

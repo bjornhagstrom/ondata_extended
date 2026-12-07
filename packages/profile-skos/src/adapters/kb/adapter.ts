@@ -43,11 +43,15 @@ function decoded(s: string): string {
 /** The concept URI for an id; an id that is itself a URI (a concept outside the base, see idOf) as it is. */
 const conceptUri = (instance: VocabularyInstance, id: string) => (isUri(id) ? id : `${uriBase(instance)}${encodeTerm(id)}`);
 
-/** The term after the concept URI base, decoded, when the URI starts with it (http and https alike). */
+/**
+ * The term after the concept URI base, when the URI starts with it as written (http and https alike); only the term is
+ * then decoded. Compared before decoding, so an encoded slash or URL in the term (`sao%2F..`, `sao/https%3A%2F%2F…`)
+ * can never make a URI elsewhere look like one of this vocabulary's.
+ */
 function afterBase(instance: VocabularyInstance, uri: string): string | undefined {
-  const base = decoded(uriBase(instance)).replace(/^https?:/i, "");
-  const u = decoded(uri).replace(/^https?:/i, "");
-  return u.startsWith(base) && u.length > base.length ? u.slice(base.length) : undefined;
+  const base = uriBase(instance).replace(/^https?:/i, "");
+  const u = uri.replace(/^https?:/i, "");
+  return u.startsWith(base) && u.length > base.length ? decoded(u.slice(base.length)) : undefined;
 }
 
 /** A concept's id: its term; a concept outside the base keeps its whole URI, so no id names another concept. */
@@ -107,12 +111,24 @@ function hitsFrom(instance: VocabularyInstance, page: { totalItems: number; item
   return hits;
 }
 
-/** The free-text query for words the user typed: each word as a prefix, the service's wildcard characters removed. */
-const prefixQuery = (text: string) => text.split(/\s+/).map((w) => w.replace(/[*?]/g, "")).filter(Boolean).map((w) => `${w}*`).join(" ");
+/** The words the user typed, without the service's wildcard characters. */
+const wordsOf = (text: string) => text.split(/\s+/).map((w) => w.replace(/[*?]/g, "")).filter(Boolean);
+/** The free-text query for those words: each as a prefix. */
+const prefixQuery = (words: string[]) => words.map((w) => `${w}*`).join(" ");
 
-/** One concept's description and its nodes; null when the service has no such concept. */
+/**
+ * One concept's description and its nodes; null when the service has no such concept. Only a concept of this
+ * vocabulary is read: a URI outside its base (an id that is a whole URI, a broader concept or random pick elsewhere,
+ * a term that resolves out of the base) is "not found", never a request.
+ */
 async function describe(ctx: EngineContext, instance: VocabularyInstance, id: string) {
-  const uri = conceptUri(instance, id);
+  let uri: string;
+  try {
+    uri = new URL(conceptUri(instance, id)).href;
+  } catch {
+    return null;
+  }
+  if (afterBase(instance, uri) === undefined) return null;
   const answer = await getDescription(ctx, uri, "concept", true);
   if (!answer) return null;
   const nodes = nodesOf(answer);
@@ -159,18 +175,19 @@ function notesOf(node: JsonNode): Note[] {
 }
 
 /** Our sentence for a kind of heading KB tells apart from a plain topic; nothing for a plain one or an unknown kind. */
-const KIND_LINES: Record<string, string> = {
-  ComplexSubject: "A compound heading: a main term with subdivisions.",
-  Geographic: "A geographic name.",
-  Temporal: "A time period.",
-  GenreForm: "A genre or form term."
-};
+const KIND_LINES: ReadonlyMap<string, string> = new Map([
+  ["ComplexSubject", "A compound heading: a main term with subdivisions."],
+  ["Geographic", "A geographic name."],
+  ["Temporal", "A time period."],
+  ["GenreForm", "A genre or form term."]
+]);
 
 const TEXTS: AdapterTexts = {
+  search: "On id.kb.se a word is found from its start only (\"data\" finds \"Databaser\", not \"Metadata\"): if nothing is found, try another form of the word before saying the vocabulary has no such concept.",
   topConcepts: "For a vocabulary on id.kb.se this lists nothing: most of its concepts have no broader concept, so there is no top level to browse; search instead.",
   conceptLines(concept) {
     const kb = concept.ext.kb as { type?: unknown } | undefined;
-    const line = typeof kb?.type === "string" ? KIND_LINES[kb.type] : undefined;
+    const line = typeof kb?.type === "string" ? KIND_LINES.get(kb.type) : undefined;
     return line ? [line] : [];
   },
   describeError(error) {
@@ -194,39 +211,36 @@ export const kbAdapter: VocabularyAdapter = {
     const nodes = nodesOf(answer!);
     const node = findNode(nodes, uri);
     if (!node) throw new KbProtocolError("The vocabulary service has no vocabulary at this address.");
-    const record = recordOf(nodes, uri);
+    // The scheme's record dates are when KB loaded the scheme's own description, not when its concepts changed; left out.
     const titles = byLang(node.titleByLang);
     const descriptions = byLang(node.descriptionByLang);
     const pick = <T extends { lang: string }>(all: T[]) => all.find((l) => l.lang === instance.defaultLang) ?? all.find((l) => l.lang === "sv") ?? all[0];
     const description = pick(descriptions)?.value.trim().replace(/\s+/g, " ");
-    const created = strings(record?.created)[0];
-    const modified = strings(record?.modified)[0];
     return {
       uri,
       title: labelOf(node, instance.defaultLang)?.value ?? instance.id,
       languages: [...new Set(titles.map((t) => t.lang))],
       ...(count !== undefined ? { conceptCount: count } : {}),
       ...(description ? { description } : {}),
-      ...(created ? { created } : {}),
-      ...(modified ? { modified } : {}),
       software: "id.kb.se (Libris XL)",
       ext: { kb: { ...(strings(node.code)[0] ? { code: strings(node.code)[0] } : {}), ...(ids(node.page)[0] ? { page: ids(node.page)[0] } : {}) } }
     };
   },
 
+  // The labels are matched against the words as sent, so a wildcard or a double space the user typed does not empty the list.
   async search(ctx, instance, query) {
-    const q = prefixQuery(query);
-    if (!q) return Object.assign([], { capped: false });
-    const wanted = query.trim().toLowerCase();
-    const page = await find(ctx, schemeUri(instance), { q, limit: MAX_HITS });
+    const words = wordsOf(query);
+    if (!words.length) return Object.assign([], { capped: false });
+    const wanted = words.join(" ").toLowerCase();
+    const page = await find(ctx, schemeUri(instance), { q: prefixQuery(words), limit: MAX_HITS });
     return hitsFrom(instance, page, instance.defaultLang, (l) => l.toLowerCase().includes(wanted));
   },
 
   async suggest(ctx, instance, prefix) {
-    const q = prefixQuery(prefix);
-    if (!q) return Object.assign([], { capped: false });
-    const wanted = prefix.trim().toLowerCase();
-    const page = await find(ctx, schemeUri(instance), { q, limit: MAX_SUGGESTIONS });
+    const words = wordsOf(prefix);
+    if (!words.length) return Object.assign([], { capped: false });
+    const wanted = words.join(" ").toLowerCase();
+    const page = await find(ctx, schemeUri(instance), { q: prefixQuery(words), limit: MAX_SUGGESTIONS });
     return hitsFrom(instance, page, instance.defaultLang, (l) => l.toLowerCase().startsWith(wanted));
   },
 
@@ -284,7 +298,7 @@ export const kbAdapter: VocabularyAdapter = {
     if (total < 1) return null;
     // The service pages at most this far into a result.
     const offset = Math.floor(Math.random() * Math.min(total, 100_000));
-    const page = await find(ctx, scheme, { q: "*", limit: 1, offset }, undefined);
+    const page = await find(ctx, scheme, { q: "*", limit: 1, offset }, null);
     const uri = page.items[0]?.["@id"];
     if (typeof uri !== "string") return null;
     return kbAdapter.getConcept(ctx, instance, idOf(instance, uri));

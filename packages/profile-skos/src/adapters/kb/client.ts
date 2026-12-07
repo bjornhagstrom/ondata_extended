@@ -27,7 +27,7 @@ export const TTL = { concept: 300, vocabulary: 3600 } as const;
 
 export type JsonNode = Record<string, unknown>;
 
-/** JSON-LD with a graph, so a maintenance page is not cached for the vocabulary's hour. */
+/** JSON-LD with a graph, so a maintenance page is not cached in place of a description. */
 function hasGraph(a: { text: string }): boolean {
   try {
     const v = JSON.parse(a.text) as JsonNode;
@@ -41,10 +41,10 @@ async function getJson(
   ctx: EngineContext,
   url: string,
   what: string,
-  options: { ttlSeconds?: number; cacheOnlyGraphs?: boolean; notFoundIsNull: boolean }
+  options: { ttlSeconds: number | null; accept?: (a: { text: string }) => boolean; notFoundIsNull: boolean }
 ): Promise<JsonNode | null> {
-  const cache = options.ttlSeconds === undefined ? undefined
-    : options.cacheOnlyGraphs ? { ttlSeconds: options.ttlSeconds, accept: hasGraph } : { ttlSeconds: options.ttlSeconds };
+  const cache = options.ttlSeconds === null ? undefined
+    : options.accept ? { ttlSeconds: options.ttlSeconds, accept: options.accept } : { ttlSeconds: options.ttlSeconds };
   const res = await ctx.http.request(url, { method: "GET", headers: { accept: "application/ld+json" } }, { ...(cache ? { cache } : {}), userAgent: "honest" });
   if (res.status === 404 && options.notFoundIsNull) return null;
   if (res.status === 404) throw new KbProtocolError("The vocabulary service has no vocabulary at this address.");
@@ -68,7 +68,7 @@ async function getJson(
 
 /** A node's description (concept or scheme) at its own URI; null for a 404 when `notFoundIsNull`. */
 export async function getDescription(ctx: EngineContext, uri: string, what: string, notFoundIsNull: boolean, ttlSeconds: number = TTL.concept): Promise<JsonNode | null> {
-  const answer = await getJson(ctx, uri, what, { ttlSeconds, cacheOnlyGraphs: ttlSeconds === TTL.vocabulary, notFoundIsNull });
+  const answer = await getJson(ctx, uri, what, { ttlSeconds, accept: hasGraph, notFoundIsNull });
   if (answer && !Array.isArray(answer["@graph"])) throw new KbProtocolError(`The vocabulary service answered "${what}" with an unexpected shape.`);
   return answer;
 }
@@ -78,22 +78,33 @@ export interface FindPage {
   items: JsonNode[];
 }
 
+/** A page of `find` as this adapter reads it, so nothing else is cached in its place. */
+function isFindPage(a: { text: string }): boolean {
+  try {
+    const v = JSON.parse(a.text) as JsonNode;
+    return !!v && typeof v === "object" && Array.isArray(v.items) && typeof v.totalItems === "number";
+  } catch {
+    return false;
+  }
+}
+
 /**
- * One page of `/find.jsonld` within one scheme. `ttlSeconds` undefined: not cached (a random pick). A 404 here means
- * the address is not the service's, so it is an error, not "nothing found".
+ * One page of `/find.jsonld` within one scheme, cached only when it is a page of results. `ttlSeconds` null: not
+ * cached at all (a random pick). A 404 here means the address is not the service's, so it is an error, not "nothing
+ * found".
  */
 export async function find(
   ctx: EngineContext,
   schemeUri: string,
   params: { q: string; limit: number; offset?: number },
-  ttlSeconds: number | undefined = TTL.concept
+  ttlSeconds: number | null = TTL.concept
 ): Promise<FindPage> {
   const u = new URL("/find.jsonld", schemeUri);
   u.searchParams.set("q", params.q);
   u.searchParams.set("inScheme.@id", schemeUri);
   u.searchParams.set("_limit", String(params.limit));
   if (params.offset) u.searchParams.set("_offset", String(params.offset));
-  const answer = await getJson(ctx, u.toString(), "find", { ...(ttlSeconds !== undefined ? { ttlSeconds } : {}), notFoundIsNull: false });
+  const answer = await getJson(ctx, u.toString(), "find", { ttlSeconds, accept: isFindPage, notFoundIsNull: false });
   const items = answer?.items;
   const total = answer?.totalItems;
   if (!Array.isArray(items) || typeof total !== "number") throw new KbProtocolError('The vocabulary service answered "find" with an unexpected shape.');

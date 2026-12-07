@@ -112,6 +112,8 @@ export interface VocabularyInstance {
  * backends inside a profile). Every part is optional; a tool without it says nothing about the backend.
  */
 export interface AdapterTexts {
+  /** A sentence for vocab_search_concepts' description, e.g. how the backend matches words. */
+  search?: string;
   /** A sentence for vocab_suggest's description, e.g. that the backend caps its suggestions. */
   suggest?: string;
   /** A sentence for vocab_top_concepts' description, e.g. what the backend's top concepts tend to be. */

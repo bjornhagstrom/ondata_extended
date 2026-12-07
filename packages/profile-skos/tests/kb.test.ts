@@ -74,9 +74,9 @@ const call = async (c: Client, name: string, args: Record<string, unknown>) => {
 };
 const asJson = async (c: Client, name: string, args: Record<string, unknown>) =>
   JSON.parse((await call(c, name, { ...args, response_format: "json" })).text);
-/** Searches and picks, not the count every answer's source line reads. */
 /** The concepts read, by path. */
 const conceptPaths = () => requested.filter((u) => u.pathname.startsWith("/term/sao/")).map((u) => u.pathname);
+/** Searches and picks, not the count every answer's source line reads. */
 const finds = () => requested.filter((u) => u.pathname === "/find.jsonld" && u.searchParams.get("_limit") !== "0");
 const graphWith = (uri: string, node: Record<string, unknown>) => JSON.stringify({ "@graph": [{ "@id": `${uri}#record`, "@type": "Record", mainEntity: { "@id": uri } }, { "@id": uri, ...node }] });
 
@@ -178,9 +178,13 @@ describe("the KB adapter", () => {
     expect(finds()[0].searchParams.get("_limit")).toBe("50");
   });
 
-  it("passes no wildcard of the user's own to the service", async () => {
-    await call(await client(), "vocab_search_concepts", { query: "da*ta ?x" });
+  it("passes no wildcard of the user's own to the service, and matches labels against the words as sent", async () => {
+    const c = await client();
+    await call(c, "vocab_search_concepts", { query: "da*ta ?x" });
     expect(finds()[0].searchParams.get("q")).toBe("data* x*");
+    const hits = await asJson(c, "vocab_search_concepts", { query: "data*" });
+    expect(hits.count).toBeGreaterThan(0);
+    expect((await asJson(c, "vocab_suggest", { prefix: "datave*" })).concepts.map((h: { prefLabel: string }) => h.prefLabel)).toEqual(["Datavetenskap"]);
   });
 
   it("lists broader, narrower and related concepts from one description", async () => {
@@ -198,13 +202,16 @@ describe("the KB adapter", () => {
   });
 
   it("picks a random concept by a random offset, never from the cache", async () => {
+    // The same offset twice: a cached pick would be asked for once.
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     const c = await client(SAO, { VOCAB_CACHE_ENABLED: "true" });
     const first = await asJson(c, "vocab_random_concept", {});
     expect(first.concept.prefLabel).toBe("Datavetenskap");
     await call(c, "vocab_random_concept", {});
     const picks = finds().filter((u) => u.searchParams.get("_limit") === "1");
     expect(picks).toHaveLength(2);
-    expect(Number(picks[0].searchParams.get("_offset") ?? "0")).toBeLessThan(34821);
+    expect(picks.map((u) => u.searchParams.get("_offset"))).toEqual(["17410", "17410"]);
+    vi.restoreAllMocks();
   });
 
   it("adds our own line for a compound heading, never the service's words", async () => {
@@ -212,6 +219,11 @@ describe("the KB adapter", () => {
     overrides.set("Datavetenskap", () => ld(graphWith(uri, { "@type": "ComplexSubject", prefLabel: "Datavetenskap--historia" })));
     const md = (await call(await client(), "vocab_get_concept", { id: "Datavetenskap" })).text;
     expect(md).toContain("A compound heading: a main term with subdivisions.");
+    // A type named like an object's own property gives no line.
+    overrides.set("Datavetenskap", () => ld(graphWith(uri, { "@type": "constructor", prefLabel: "Datavetenskap" })));
+    const plain = (await call(await client(), "vocab_get_concept", { id: "Datavetenskap" })).text;
+    expect(plain).not.toContain("native code");
+    expect(plain).not.toContain("[object");
   });
 
   it("calls an answer that is not JSON-LD, or a 404 for the vocabulary or a search, a wrong address", async () => {
@@ -240,5 +252,78 @@ describe("the KB adapter", () => {
     expect((await call(c, "vocab_scheme_info", {})).isError).toBe(true);
     overrides.delete("scheme");
     expect((await call(c, "vocab_scheme_info", {})).isError).toBe(false);
+  });
+  it("never reads a URI outside the vocabulary, however the id or URI is encoded", async () => {
+    const c = await client();
+    for (const id of [
+      `${SCHEME}/https%3A%2F%2Fid.kb.se%2Fterm%2Fbarn%2FKatter`,
+      `${SCHEME}/https%3A%2F%2Fother.example%2Fx`,
+      "https://id.kb.se/term/barn/Katter",
+      ".."
+    ]) {
+      const r = await call(c, "vocab_get_concept", { id });
+      expect(r.isError, id).toBe(true);
+    }
+    expect(requested.filter((u) => u.pathname !== "/term/sao" && u.pathname !== "/find.jsonld" && !u.pathname.startsWith("/term/sao/"))).toEqual([]);
+    expect(requested.some((u) => u.hostname !== "id.kb.se")).toBe(false);
+  });
+
+  it("gives a linked concept outside the base its whole URI as id, and never reads it for the path", async () => {
+    const uri = `${SCHEME}/A`;
+    const elsewhere = "https://id.kb.se/term/barn/Katter";
+    overrides.set("A", () => ld(graphWith(uri, { prefLabel: "A", broader: [{ "@id": elsewhere }] })));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "A" });
+    expect(concept.broader).toEqual([{ id: elsewhere, uri: elsewhere, prefLabel: elsewhere }]);
+    expect(concept.path.map((r: { id: string }) => r.id)).toEqual([elsewhere, "A"]);
+    expect(requested.some((u) => u.pathname.startsWith("/term/barn"))).toBe(false);
+  });
+
+  it("reads concepts under another URI base when the list names one", async () => {
+    const c = await client([{ id: "x", baseUrl: "https://id.kb.se/term/sao-scheme", ext: { adapter: "kb", conceptUriBase: `${SCHEME}/` } }]);
+    const { concept } = await asJson(c, "vocab_get_concept", { id: "RUP" });
+    expect(concept.id).toBe("RUP");
+    expect(conceptPaths()[0]).toBe("/term/sao/RUP");
+  });
+
+  it("stops the path after ten broader concepts, and where a broader one cannot be read", async () => {
+    const uri = (t: string) => `${SCHEME}/${t}`;
+    for (let i = 0; i < 15; i++) overrides.set(`L${i}`, () => ld(graphWith(uri(`L${i}`), { prefLabel: `L${i}`, broader: [{ "@id": uri(`L${i + 1}`) }] })));
+    const deep = await asJson(await client(), "vocab_get_concept", { id: "L0" });
+    expect(deep.concept.path).toHaveLength(11);
+    expect(deep.concept.path.at(-1).id).toBe("L0");
+    overrides.clear();
+    overrides.set("A", () => ld(graphWith(uri("A"), { prefLabel: "A", broader: [{ "@id": uri("B") }] })));
+    overrides.set("B", () => new Response("", { status: 500 }));
+    const broken = await asJson(await client(), "vocab_get_concept", { id: "A" });
+    expect(broken.concept.path.map((r: { id: string }) => r.id)).toEqual(["B", "A"]);
+  });
+
+  it("picks labels and notes by language where the service gives them so", async () => {
+    const uri = `${SCHEME}/Benga`;
+    overrides.set("Benga", () => ld(graphWith(uri, {
+      prefLabelByLang: { sv: "Benga (språk)", en: "Benga language" },
+      scopeNoteByLang: { en: "A Bantu language." }
+    })));
+    const en = await asJson(await client([{ id: "sao", baseUrl: SCHEME, ext: { adapter: "kb", defaultLang: "en" } }]), "vocab_get_concept", { id: "Benga" });
+    expect([en.concept.prefLabel, en.concept.lang]).toEqual(["Benga language", "en"]);
+    expect(en.concept.notes).toEqual([{ type: "scopeNote", value: "A Bantu language.", lang: "en", sourceType: "scopeNote" }]);
+    const sv = await asJson(await client(), "vocab_get_concept", { id: "Benga" });
+    expect([sv.concept.prefLabel, sv.concept.lang]).toEqual(["Benga (språk)", "sv"]);
+  });
+
+  it("says an empty vocabulary has no random concept, and keeps a count that is not a page of results out of the cache", async () => {
+    overrides.set("find", () => ld(JSON.stringify({ totalItems: 0, items: [] })));
+    expect((await call(await client(), "vocab_random_concept", {})).isError).toBe(true);
+    overrides.clear();
+    const c = await client(SAO, { VOCAB_CACHE_ENABLED: "true" });
+    overrides.set("find", (u) => (u.searchParams.get("_limit") === "0" ? ld('{"maintenance":true}') : answer(u)));
+    expect((await call(c, "vocab_random_concept", {})).isError).toBe(true);
+    overrides.delete("find");
+    expect((await call(c, "vocab_random_concept", {})).isError).toBe(false);
+  });
+
+  it("tells the model in the search description how this service matches words", async () => {
+    const tools = (await (await client()).listTools()).tools;
+    expect(tools.find((t) => t.name === "vocab_search_concepts")!.description).toContain("a word is found from its start only");
   });
 });
