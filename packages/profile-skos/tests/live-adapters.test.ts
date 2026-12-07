@@ -1,8 +1,10 @@
 /**
  * Known answers from the live services for the Skosmos and KB adapters (tests/smoke/adapters.json): a real engine with
  * the cases' allowlist, a real MCP client in memory, the real network. Runs only with SKOS_LIVE=1
- * (`npm run smoke:skos-adapters`), paced (SKOS_LIVE_PAUSE_MS, default 1500 ms between cases) so the services see a
- * few requests a second at most, with the engine's honest user agent. SKOS_LIVE_CASES=<text> runs only the cases whose
+ * (`npm run smoke:skos-adapters`), paced: SKOS_LIVE_PAUSE_MS (default 1500 ms) between cases, and at least 500 ms
+ * between the start of two requests to one service within a case (the core's host policy), so a service sees two
+ * requests a second at most, with the engine's honest user agent. The JSON answer is checked against the known
+ * answer; the Markdown answer of a case that is not an error must not be an error. SKOS_LIVE_CASES=<text> runs only the cases whose
  * name contains it.
  */
 
@@ -16,7 +18,11 @@ import type { InstanceEntry } from "@ondata-extended/profile-contract";
 import { createSkosProfile, type VocabExt } from "../src/index.js";
 
 const LIVE = process.env.SKOS_LIVE === "1";
-const PAUSE_MS = Number(process.env.SKOS_LIVE_PAUSE_MS ?? 1500);
+/** A finite number of at least 0, else the default: a mistyped value never removes the pacing. */
+const pauseSetting = Number(process.env.SKOS_LIVE_PAUSE_MS);
+const PAUSE_MS = process.env.SKOS_LIVE_PAUSE_MS?.trim() && Number.isFinite(pauseSetting) && pauseSetting >= 0 ? pauseSetting : 1500;
+/** Between two requests to one service, also within a case (a concept and its path, a pick and the concept). */
+const MIN_INTERVAL_MS = 500;
 /** Only the cases whose name contains this text (SKOS_LIVE_CASES=sao). */
 const ONLY = process.env.SKOS_LIVE_CASES?.toLowerCase();
 
@@ -49,9 +55,10 @@ function problem(c: Case, text: string, isError: boolean): string | null {
     return e.textContains && !text.includes(e.textContains) ? `error text lacks "${e.textContains}": ${text.slice(0, 200)}` : null;
   }
   if (isError) return `tool error: ${text.slice(0, 300)}`;
+  const checks = ["equals", "containsId", "firstId", "idsEqual", "length", "startsWith"] as const;
+  if (!e.jsonPath || !checks.some((k) => k in e)) return `the case names no check (${checks.join(", ")})`;
   const data = JSON.parse(text) as Record<string, unknown>;
-  // vocab_scheme_info answers the scheme at the top level or under `scheme`.
-  const v = at(data, e.jsonPath!) ?? (e.jsonPath!.startsWith("scheme.") ? at(data, e.jsonPath!.slice("scheme.".length)) : undefined);
+  const v = at(data, e.jsonPath);
   if ("equals" in e && v !== e.equals) return `${e.jsonPath} = ${JSON.stringify(v)}, expected ${JSON.stringify(e.equals)}`;
   if (e.containsId && !idsOf(v)?.includes(e.containsId)) return `${e.jsonPath} lacks ${e.containsId}: ${JSON.stringify(idsOf(v)?.slice(0, 20))}`;
   if (e.firstId && idsOf(v)?.[0] !== e.firstId) return `${e.jsonPath}[0] is ${JSON.stringify(idsOf(v)?.[0])}, expected ${e.firstId}`;
@@ -62,10 +69,11 @@ function problem(c: Case, text: string, isError: boolean): string | null {
 }
 
 describe.skipIf(!LIVE)("the Skosmos and KB adapters against the live services", () => {
-  it("gives the known answer for every case, in JSON and in Markdown", async () => {
+  it("gives the known answer for every case in JSON, and a Markdown answer that is not an error", async () => {
     const engine = createEngine({ configPrefixes: ["VOCAB"], configSource: { VOCAB_ALLOWED_DOMAINS: smoke.allowedDomains }, cacheOrigin: "https://t.internal" });
     const server = createMcpServer({ name: "smoke", version: "0" });
-    registerProfiles(server, [createSkosProfile({ vocabularies: smoke.vocabularies })], engine);
+    const hostPolicies = Object.fromEntries(smoke.allowedDomains.split(",").map((h) => [h.trim(), { minIntervalMs: MIN_INTERVAL_MS }]));
+    registerProfiles(server, [createSkosProfile({ vocabularies: smoke.vocabularies, hostPolicies })], engine);
     const [a, b] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "smoke", version: "0" });
     await Promise.all([server.connect(a), client.connect(b)]);
@@ -76,13 +84,19 @@ describe.skipIf(!LIVE)("the Skosmos and KB adapters against the live services", 
     for (const [i, c] of cases.entries()) {
       if (i > 0) await new Promise((r) => setTimeout(r, PAUSE_MS));
       const format = c.expect.isError ? "markdown" : "json";
-      const r = await client.callTool({ name: c.tool, arguments: { ...c.args, response_format: format } });
-      const text = (r.content as { text: string }[])[0]?.text ?? "";
-      let p = problem(c, text, r.isError === true);
-      // The Markdown answer too, for every case that is not an error: it must render, not fail.
-      if (!p && !c.expect.isError) {
-        const md = await client.callTool({ name: c.tool, arguments: { ...c.args, response_format: "markdown" } });
-        if (md.isError) p = `Markdown answer is an error: ${(md.content as { text: string }[])[0]?.text.slice(0, 200)}`;
+      let p: string | null;
+      // A call that throws (a client timeout, an answer that is not JSON) fails its case, not the whole run.
+      try {
+        const r = await client.callTool({ name: c.tool, arguments: { ...c.args, response_format: format } });
+        const text = (r.content as { text: string }[])[0]?.text ?? "";
+        p = problem(c, text, r.isError === true);
+        // The Markdown answer too, for every case that is not an error: it must render, not fail.
+        if (!p && !c.expect.isError) {
+          const md = await client.callTool({ name: c.tool, arguments: { ...c.args, response_format: "markdown" } });
+          if (md.isError) p = `Markdown answer is an error: ${(md.content as { text: string }[])[0]?.text.slice(0, 200)}`;
+        }
+      } catch (error) {
+        p = `the call failed: ${String((error as Error)?.message ?? error).slice(0, 200)}`;
       }
       console.log(`${p ? "FAIL" : "ok  "} ${c.name}${p ? `\n     ${p}` : ""}`);
       if (p) failures.push(`${c.name}: ${p}`);

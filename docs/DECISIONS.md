@@ -1538,6 +1538,11 @@ report. Revisit only if a portal is seen sending gzip without the header.
 - **What**: `packages/profile-skos/tests/smoke/adapters.json` lists two vocabularies (YSO on Finto, Svenska ämnesord on
   id.kb.se), the allowlist and 25 cases; `tests/live-adapters.test.ts` runs them through a real engine and MCP client
   against the live services, only with `SKOS_LIVE=1` (`npm run smoke:skos-adapters`; `SKOS_LIVE_CASES=<text>` for a
-  subset), one case every 1.5 seconds, each in JSON and Markdown. No host or deployment changes. A wrong expected
-  answer was checked to fail it.
+  subset). The JSON answer is checked against the known answer; the Markdown answer must not be an error. No host or
+  deployment changes. A wrong expected answer was checked to fail it.
+- **Pace and cadence**: Finto and id.kb.se are third parties, so the same rule as for live CKAN portals applies: run
+  on request, before a release that changes the SKOS adapters, never in a loop or in `npm run check`. A run is one
+  case every 1.5 seconds and at least half a second between two requests to one service (a host policy in the test),
+  about 15 requests to Finto and 25 to id.kb.se. Finto asks for one request at a time; the adapter's scheme
+  information and concept reads send two at once, which the host policy now spaces out.
 - **Tried live**: 2026-12-07, 25/25.
