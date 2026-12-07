@@ -390,11 +390,12 @@ describe("paths the recorded instance has no data for (synthetic answers)", () =
     expect((await md(await client(), "vocab_get_concept", { id: "2" })).text).not.toContain("undefined");
   });
 
-  it("does not take narrower terms for broader ones from a TemaTres before 4.0, whose fetchDirectTerms lists them as BT", async () => {
-    // Recorded 2026-12-07 from begrepp.hagstrom.nu, which runs TemaTres from before upstream 474c499: concept 36's six
-    // narrower terms come back labelled BT (tests/fixtures/tematres-pre-4.0).
-    const old = readFileSync(join(import.meta.dirname, "fixtures", "tematres-pre-4.0", "direct-36.body"), "utf8");
-    overrides.set(`${S}?task=fetchDirectTerms&arg=36&output=json`, jsonAnswer(old));
+  it("does not take narrower terms for broader ones from a TemaTres build whose fetchDirectTerms lists them as BT", async () => {
+    // Recorded 2026-12-07 from begrepp.hagstrom.nu, which runs a build from between 3.6.1 and upstream 474c499: concept
+    // 36's six narrower terms come back labelled BT (tests/fixtures/tematres-before-474c499), and its fetchDown.
+    const dir = join(import.meta.dirname, "fixtures", "tematres-before-474c499");
+    overrides.set(`${S}?task=fetchDirectTerms&arg=36&output=json`, jsonAnswer(readFileSync(join(dir, "direct-36.body"), "utf8")));
+    overrides.set(`${S}?task=fetchDown&arg=36&output=json`, jsonAnswer(readFileSync(join(dir, "down-36.body"), "utf8")));
     const { concept } = await json(await client(), "vocab_get_concept", { id: "36" });
     expect(concept.broader).toEqual([]);
     expect(concept.narrower.map((r: { id: string }) => r.id).sort()).toEqual(["10", "11", "15", "25", "26", "38"]);
@@ -402,6 +403,24 @@ describe("paths the recorded instance has no data for (synthetic answers)", () =
     expect(broader.concepts).toEqual([]);
     // A real broader term still counts: concept 10's broader is 36, and 36 is not among 10's narrower terms.
     expect((await json(await client(), "vocab_broader", { id: "10" })).concepts.map((r: { id: string }) => r.id)).toEqual(["36"]);
+  });
+
+  it("keeps a term's real broader term beside narrower terms labelled BT, and asks fetchDown only when there is a BT row", async () => {
+    // A mid-level term on such a build: its own broader term (36) and a narrower term (99) both come back as BT.
+    overrides.set(`${S}?task=fetchDirectTerms&arg=10&output=json`, jsonAnswer(envelope("fetchDirectTerms", "10", {
+      "36": { term_id: "36", lang: "sv", string: "Upp", isMetaTerm: "0", relation_type_id: "3", relation_type: "BT" },
+      "99": { term_id: "99", lang: "sv", string: "Ner", isMetaTerm: "0", relation_type_id: "3", relation_type: "BT" }
+    })));
+    overrides.set(`${S}?task=fetchDown&arg=10&output=json`, jsonAnswer(envelope("fetchDown", "10", {
+      "99": { term_id: "99", string: "Ner", isMetaTerm: "0", relation_type: "NT" }
+    })));
+    expect((await json(await client(), "vocab_broader", { id: "10" })).concepts.map((r: { id: string }) => r.id)).toEqual(["36"]);
+    expect((await json(await client(), "vocab_get_concept", { id: "10" })).concept.broader.map((r: { id: string }) => r.id)).toEqual(["36"]);
+    // A failing fetchDown fails vocab_broader only when a BT row needs it: with BT rows it is an error, without none.
+    overrides.set(`${S}?task=fetchDown&arg=10&output=json`, jsonAnswer("oops", 500));
+    expect((await md(await client(), "vocab_broader", { id: "10" })).isError).toBe(true);
+    overrides.set(`${S}?task=fetchDown&arg=36&output=json`, jsonAnswer("oops", 500));
+    expect((await json(await client(), "vocab_broader", { id: "36" })).concepts).toEqual([]);
   });
 
   it("keeps relation types other than BT, RT and UF in ext instead of dropping them", async () => {

@@ -52,6 +52,8 @@ All calls are GET requests to the public read-only instance, made with curl. No 
 
 - **`fetchDirectTerms`** returns all direct relations of a term in one answer: `BT`, `RT` and `UF`
   (`relation_type_id` 3, 2, 4). The adapter uses it for broader, related and altLabels.
+  Added 2026-12-07: builds from between 3.6.1 and upstream 474c499 (which report "TemaTres 4.0") also return the
+  term's narrower terms labelled `BT`; the adapter drops a `BT` row that `fetchDown` lists (`docs/DECISIONS.md`).
 - **`isMetaTerm` in `fetchDirectTerms` is the queried term's flag, not the related term's.** Term 10's broader term 36
   is a meta-term (`fetchTerm&arg=36` → `"1"`), but `fetchDirectTerms&arg=10` reports `"0"` for it. Cause in the
   source: `fun.api.php:149` returns `$array["isMetaTerm"]`, which `SQLverTerminoRelaciones` (`fun.sql.php:719-754`)

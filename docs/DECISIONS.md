@@ -1371,16 +1371,23 @@ report. Revisit only if a portal is seen sending gzip without the header.
   a caller that needs it. Telemetry counts such a message (`HTTP 405 …`) as `upstream_http`, not by the words of its
   fixed phrase (`not allowed`, `timeout`).
 
-## 2026-12-07: Narrower terms from a TemaTres before 4.0 are not taken for broader ones
+## 2026-12-07: Narrower terms labelled BT by some TemaTres builds are not taken for broader ones
 
-- **Why**: before upstream 474c499 (2026-11-16, part of 4.0), `fetchDirectTerms` returned a term's narrower terms
-  labelled `BT` beside its own broader terms; 4.0 returns only its own. The adapter took every `BT` row as broader,
-  so against an older installation read live, `vocab_get_concept` and `vocab_broader` would list narrower terms as
-  broader. Found by tematres-test; not visible in our deployments at the time (each instance read live runs 4.0 or
-  is read from a snapshot), but any older installation reached by address would show it. Both kinds report
-  "TemaTres 4.0", so the version cannot tell them apart.
+- **Why**: TemaTres builds from between 3.6.1 and upstream 474c499 (2026-11-16, part of the 4.0 work) answer
+  `fetchDirectTerms` with the term's narrower terms labelled `BT` beside its own broader terms; 3.6.1 (our recording
+  of 2026-11-09) and builds from 474c499 on return only its own. Such a build reports "TemaTres 4.0", like 4.0, so
+  the version cannot tell them apart. The adapter took every `BT` row as broader, so `vocab_get_concept` and
+  `vocab_broader` listed narrower terms as broader whenever such a build was read live. Found by tematres-test.
+  begrepp.hagstrom.nu runs such a build: Svada is answered from its snapshot, but a call falls back to the live
+  service when the snapshot is not loaded or lacks the concept, and an unlisted address is always read live.
 - **What**: a `BT` row whose id `fetchDown` also lists is dropped. `vocab_get_concept` already fetches `fetchDown`;
-  `vocab_broader` now fetches it too, one request more. Answers from a 4.0 server are unchanged. The test uses an
-  answer recorded from an installation with the old query.
-- **Not done**: before 4.0, asking for a non-preferred term's id also returned its preferred term, as `UF`, which the
-  adapter shows as an alternative label of the non-preferred term; 4.0 returns nothing there. Not changed here.
+  `vocab_broader` now fetches it too, and its failure counts only when there is a `BT` row to check. Answers from
+  3.6.1 and from builds from 474c499 on are unchanged. The tests use `fetchDirectTerms` and `fetchDown` answers
+  recorded from such a build (`tests/fixtures/tematres-before-474c499`) and a synthetic mid-level term with both a
+  real broader term and a narrower one labelled `BT`.
+- **Not done**: such a build also answers a non-preferred term's id with its preferred term, as `UF`, which the
+  adapter shows as an alternative label of the non-preferred term; 3.6.1 and later builds return nothing there. Not
+  changed here.
+- **Reviewed**: mcp-reviewer, 2026-12-07: no blocker or should-fix. Fixed: the wording (3.6.1 is not affected), a
+  failing `fetchDown` no longer fails `vocab_broader` when nothing needs it, the live fallback noted above, a recorded
+  `fetchDown` from the same build and a mixed case.
