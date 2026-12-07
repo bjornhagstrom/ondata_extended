@@ -273,4 +273,15 @@ describe("the Skosmos adapter", () => {
       { type: "scopeNote", value: "Use for the phenomenon.", lang: "en", sourceType: "skos:scopeNote" }
     ]);
   });
+
+  it("recognizes a Skosmos REST root by its address, and says it must be listed with a concept URI base", async () => {
+    const c = await client([]);
+    const info = await asJson(c, "vocab_scheme_info", { vocab: REST });
+    expect((info.scheme ?? info).title).toBe("YSO - General Finnish ontology");
+    const r = await call(c, "vocab_search_concepts", { vocab: REST, query: "data" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("needs a concept URI base");
+    expect(requested.some((u) => u.pathname.endsWith("services.php"))).toBe(false);
+  });
 });
+

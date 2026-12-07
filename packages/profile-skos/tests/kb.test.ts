@@ -13,6 +13,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { __setDnsResolverForTests, createEngine, createMcpServer, registerProfiles } from "@ondata-extended/core";
 import type { InstanceEntry } from "@ondata-extended/profile-contract";
 import { createSkosProfile, type VocabExt } from "../src/index.js";
+import { adapterForAddress } from "../src/vocabularies.js";
 
 const FIX = join(import.meta.dirname, "fixtures", "kb");
 const fixture = (name: string) => readFileSync(join(FIX, `${name}.body`), "utf8");
@@ -325,5 +326,34 @@ describe("the KB adapter", () => {
   it("tells the model in the search description how this service matches words", async () => {
     const tools = (await (await client()).listTools()).tools;
     expect(tools.find((t) => t.name === "vocab_search_concepts")!.description).toContain("a word is found from its start only");
+  });
+
+  it("reads a vocabulary on id.kb.se by its address, though the list does not name it", async () => {
+    const c = await client([]);
+    const { concept } = await asJson(c, "vocab_get_concept", { vocab: SCHEME, id: "RUP" });
+    expect(concept.path.map((r: { id: string }) => r.id)).toEqual(["Datavetenskap", "Systemutveckling", "RUP"]);
+    expect((await asJson(c, "vocab_scheme_info", { vocab: `${SCHEME}/` }).then((j) => j.scheme ?? j)).title).toBe("Svenska ämnesord");
+  });
+});
+
+describe("an unlisted address, by its shape", () => {
+  it("goes to the adapter that recognizes it, and to TemaTres otherwise", () => {
+    const of = (u: string) => adapterForAddress(new URL(u)).id;
+    expect(of("https://id.kb.se/term/sao")).toBe("kb");
+    expect(of("https://id.kb.se/term/barn/")).toBe("kb");
+    expect(of("https://api.finto.fi/rest/v1/yso/")).toBe("skosmos");
+    expect(of("https://skosmos.example.org/rest/v1/thesaurus")).toBe("skosmos");
+    // TemaTres's addresses, and near misses of the others.
+    for (const u of [
+      "https://vocabularyserver.com/unesco/en/",
+      "https://begrepp.hagstrom.nu/",
+      "https://vocab.example.org/tematres/services.php",
+      "https://id.kb.se/term/sao/RUP",
+      "https://id.kb.se/term/sao?x=1",
+      "http://id.kb.se/term/sao",
+      "https://id.kb.se.example.org/term/sao",
+      "https://api.finto.fi/rest/v1/yso/search",
+      "https://api.finto.fi/rest/v1/yso/?lang=en"
+    ]) expect(of(u), u).toBe("tematres");
   });
 });

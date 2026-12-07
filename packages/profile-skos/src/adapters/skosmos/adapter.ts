@@ -140,6 +140,10 @@ export const skosmosAdapter: VocabularyAdapter = {
 
   idFromUri: (instance, uri) => afterBase(instance, uri),
 
+  // A vocabulary's REST root: …/rest/v1/<vocabulary>/. Read by address it has no concept URI base, so its tools say
+  // the vocabulary must be listed with one (SkosmosConfigError) rather than fail as another backend.
+  recognizes: (url) => /\/rest\/v1\/[^/]+\/?$/.test(url.pathname) && !url.search,
+
   async schemeInfo(ctx, instance): Promise<SchemeInfo> {
     // In the instance's language when it names one (the title of the source line of every answer); else the default.
     const lang = instance.defaultLang;

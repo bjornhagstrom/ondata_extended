@@ -1506,3 +1506,18 @@ report. Revisit only if a portal is seen sending gzip without the header.
   the expected shape; the search description's sentence; the scheme's load dates left out; a heading kind looked up
   only among our own; tests for each, and for the URI base override, the path's limit and an unreadable broader
   concept, labels and notes by language, an empty vocabulary.
+
+## 2026-12-07: An unlisted address goes to the adapter that recognizes it
+
+- **Why**: an address not on the deployment's list was always read as TemaTres, so the profile could reach another
+  SKOS system only once a deployment listed it, and a Skosmos or KB address failed with TemaTres's errors.
+- **What**: an optional contract method, `recognizes(url)`, lets an adapter claim an address by its shape alone, with
+  no request; the resolver takes the first that does, else TemaTres (whose services.php may sit at any path, so it has
+  no shape of its own). KB claims `https://id.kb.se/term/<vocabulary>` and reads it fully with no configuration.
+  Skosmos claims a REST root (`…/rest/v1/<vocabulary>/`): its scheme information works, and its other tools say the
+  vocabulary must be listed with a concept URI base, which its root answer does not give in general. The deployment's
+  allowlist still decides what is reachable, so nothing becomes reachable that was not.
+- **Descriptions**: an adapter reached only by recognizing an address adds no sentence to the tools' descriptions,
+  so a deployment that lists only TemaTres vocabularies keeps its descriptions as they are.
+- **Not done**: a Skosmos vocabulary by address alone (it would need its URI space, from the vocabulary's own data or
+  a first concept); TemaTres still takes every other address.

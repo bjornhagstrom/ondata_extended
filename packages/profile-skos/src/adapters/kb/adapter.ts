@@ -202,6 +202,9 @@ export const kbAdapter: VocabularyAdapter = {
 
   idFromUri: (instance, uri) => afterBase(instance, uri),
 
+  // A vocabulary's own URI on id.kb.se: https://id.kb.se/term/<vocabulary>, nothing after it.
+  recognizes: (url) => url.protocol === "https:" && url.hostname === "id.kb.se" && /^\/term\/[^/]+\/?$/.test(url.pathname) && !url.search,
+
   async schemeInfo(ctx, instance): Promise<SchemeInfo> {
     const uri = schemeUri(instance);
     const [answer, count] = await Promise.all([
