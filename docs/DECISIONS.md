@@ -1429,3 +1429,21 @@ report. Revisit only if a portal is seen sending gzip without the header.
 - **Reviewed**: mcp-reviewer, 2026-12-07: no blocker. Fixed: tests for the top-concepts sentence, the grouping-term
   line, the texts through a snapshot and the plain fallbacks; the cap of 50 moved into the adapter; this entry's
   wording; the fallback warning code sanitized.
+
+## 2026-12-07: A second adapter: Skosmos
+
+- **Why**: the SKOS profile is meant to read SKOS systems in general, and until a second backend ran, the adapter
+  contract had only been shaped by TemaTres (build rule 5's reasoning, applied inside a profile). Skosmos is the most
+  widely used open SKOS browser with a REST API (Finto, where it was developed, and many national and institutional
+  vocabularies).
+- **What**: `src/adapters/skosmos/` reads one vocabulary through Skosmos's REST API v1: `baseUrl` is the
+  vocabulary's REST root (e.g. `https://api.finto.fi/rest/v1/yso/`), `ext.adapter` is `skosmos`, and
+  `ext.conceptUriBase` is required, since the tools pass a local id and Skosmos is asked by URI. Labels follow
+  `ext.defaultLang`, else the vocabulary's own default. All nine reading tools work through it except
+  vocab_random_concept (not offered); it has no change tools. Its own words come through `texts` (its error hints),
+  and it caps suggestions at 50, as it asks for no more. No tool changed for it: the contract and the tools held.
+- **Fixtures**: answers recorded from Finto's public API for YSO on 2026-12-07 (about a dozen GET requests, two
+  seconds apart, with an honest user agent); notes are tested with a synthetic addition, since the recorded concept has none.
+- **Not done**: no deployment lists a Skosmos vocabulary yet (a host adds one to its list and allows its domain);
+  an unlisted address is still read as TemaTres; Skosmos's own search options (several vocabularies at once, type and
+  group filters) are not used; the path follows one broader chain where a concept has several.

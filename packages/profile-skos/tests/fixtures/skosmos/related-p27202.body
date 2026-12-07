@@ -1,0 +1,1 @@
+{"@context":{"skos":"http:\/\/www.w3.org\/2004\/02\/skos\/core#","uri":"@id","type":"@type","prefLabel":"skos:prefLabel","related":"skos:related","@language":"en"},"uri":"http:\/\/www.yso.fi\/onto\/yso\/p27202","related":[{"uri":"http:\/\/www.yso.fi\/onto\/yso\/p39975","prefLabel":"datafication"},{"uri":"http:\/\/www.yso.fi\/onto\/yso\/p40081","prefLabel":"research data"}]}

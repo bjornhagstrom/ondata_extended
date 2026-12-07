@@ -2,7 +2,7 @@
  * The SKOS profile's model and the adapter contract.
  *
  * Tools speak SKOS (prefLabel, altLabel, broader, narrower, related, notes, mappings). An
- * adapter turns one backend (TemaTres first; Skosmos or plain SPARQL later) into this model.
+ * adapter turns one backend (TemaTres, Skosmos; a plain SKOS file or SPARQL later) into this model.
  * What a backend has beyond SKOS passes through untouched under `ext.<adapter>`, so nothing
  * is lost, only sorted.
  */
