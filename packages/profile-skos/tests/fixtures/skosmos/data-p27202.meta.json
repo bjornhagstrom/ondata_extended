@@ -1,1 +1,1 @@
-{"recorded":"2026-12-07","source":"https://api.finto.fi/rest/v1/yso/","contentType":"application/json; charset=utf-8"}
+{"recorded": "2026-12-07", "url": "https://api.finto.fi/rest/v1/yso/data?uri=http%3A%2F%2Fwww.yso.fi%2Fonto%2Fyso%2Fp27202&format=application/json", "contentType": "application/json; charset=utf-8"}

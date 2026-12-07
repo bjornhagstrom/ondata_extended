@@ -10,8 +10,7 @@
  */
 
 import type { EngineContext } from "@ondata-extended/profile-contract";
-import type { AdapterTexts, Concept, ConceptRef, Label, Mapping, Note, SchemeInfo, SearchHit, VocabularyAdapter, VocabularyInstance } from "../../model.js";
-import { localId } from "../../ids.js";
+import type { AdapterTexts, Concept, ConceptRef, HitList, Label, Mapping, Note, SchemeInfo, SearchHit, VocabularyAdapter, VocabularyInstance } from "../../model.js";
 import { TTL, SkosmosProtocolError, callRest, inLang, literals, many, prop, uris } from "./client.js";
 
 /** A Skosmos vocabulary listed without the concept URI base it needs. */
@@ -35,13 +34,25 @@ function uriBase(instance: VocabularyInstance): string {
   return instance.conceptUriBase;
 }
 
-const conceptUri = (instance: VocabularyInstance, id: string) => `${uriBase(instance)}${id}`;
+const isUri = (v: string) => /^https?:\/\//i.test(v);
+/** A URI without its scheme, so `http:` and `https:` forms of one concept compare equal. */
+const schemeless = (u: string) => u.replace(/^https?:/i, "");
 
-/** The local id of a concept URI: what follows the base, or else the URI's last segment. */
-function idOf(instance: VocabularyInstance, uri: string): string {
-  const base = uriBase(instance);
-  return uri.startsWith(base) && uri.length > base.length ? uri.slice(base.length) : localId(uri);
+/** The concept URI for a local id; an id that is itself a URI (a concept outside the base, see idOf) as it is. */
+const conceptUri = (instance: VocabularyInstance, id: string) => (isUri(id) ? id : `${uriBase(instance)}${id}`);
+
+/** What follows the concept URI base, when the URI starts with it. */
+function afterBase(instance: VocabularyInstance, uri: string): string | undefined {
+  const base = schemeless(uriBase(instance));
+  const u = schemeless(uri);
+  return u.startsWith(base) && u.length > base.length ? u.slice(base.length) : undefined;
 }
+
+/**
+ * The local id of a concept URI: what follows the base. A concept outside the base (a relation into another namespace)
+ * keeps its whole URI as its id, so no id ever names a different concept of this vocabulary.
+ */
+const idOf = (instance: VocabularyInstance, uri: string): string => afterBase(instance, uri) ?? uri;
 
 /** The labels' language: the instance's, else the vocabulary's default as Skosmos gives it. */
 async function langOf(ctx: EngineContext, instance: VocabularyInstance): Promise<string | undefined> {
@@ -51,7 +62,7 @@ async function langOf(ctx: EngineContext, instance: VocabularyInstance): Promise
 }
 
 function ref(instance: VocabularyInstance, uri: string, label: string | undefined, lang?: string): ConceptRef {
-  return { id: idOf(instance, uri), uri, prefLabel: label ?? idOf(instance, uri), ...(lang ? { lang } : {}) };
+  return { id: idOf(instance, uri), uri, prefLabel: label ?? idOf(instance, uri), ...(label && lang ? { lang } : {}) };
 }
 
 /** `[{ uri, prefLabel | label }]` from a relation endpoint, as references. */
@@ -67,24 +78,48 @@ function refsFrom(instance: VocabularyInstance, list: unknown, lang: string | un
   return out;
 }
 
-/** Search answers list a concept once per matching label; keep the first. */
-function hitsFrom(instance: VocabularyInstance, answer: Record<string, unknown> | null): SearchHit[] {
-  const seen = new Set<string>();
-  const out: SearchHit[] = [];
-  for (const x of many(answer?.results)) {
+const typesOf = (v: unknown) => many(v).filter((t): t is string => typeof t === "string");
+/** A concept group or other collection, not a concept (Skosmos's search returns both). */
+const isCollection = (types: string[]) => types.some((t) => /(^|[#/:])Collection$|ConceptGroup$/.test(t)) && !types.some((t) => /(^|[#/:])Concept$/.test(t));
+
+/**
+ * Hits from a search answer. Skosmos lists a concept once per matching label: one hit per concept, matched on its
+ * preferred label when any row was, else on the first other label (alternative, or preferred in another language); a
+ * hidden label is never shown as the match.
+ * Collections are left out. `capped` when the rows reached the limit asked for, so the list may be cut.
+ */
+function hitsFrom(instance: VocabularyInstance, answer: Record<string, unknown> | null, maxRows: number): HitList {
+  const byUri = new Map<string, SearchHit & { onPref: boolean }>();
+  const rows = many(answer?.results);
+  for (const x of rows) {
     if (!x || typeof x !== "object") continue;
     const r = x as Record<string, unknown>;
-    if (typeof r.uri !== "string" || seen.has(r.uri)) continue;
-    seen.add(r.uri);
-    const matched = typeof r.altLabel === "string" ? r.altLabel : typeof r.hiddenLabel === "string" ? r.hiddenLabel : undefined;
-    out.push({
+    if (typeof r.uri !== "string") continue;
+    const types = typesOf(r.type);
+    if (isCollection(types)) continue;
+    // A row matched on the preferred label shown has no altLabel, hiddenLabel or matchedPrefLabel (a preferred label in
+    // another language, which counts as another label here).
+    const other = typeof r.altLabel === "string" ? r.altLabel : typeof r.matchedPrefLabel === "string" ? r.matchedPrefLabel : undefined;
+    const onPref = other === undefined && typeof r.hiddenLabel !== "string";
+    const seen = byUri.get(r.uri);
+    if (seen) {
+      if (onPref && !seen.onPref) {
+        delete seen.matchedLabel;
+        seen.onPref = true;
+      } else if (!seen.onPref && !seen.matchedLabel && other !== undefined) seen.matchedLabel = other;
+      continue;
+    }
+    byUri.set(r.uri, {
       id: idOf(instance, r.uri), uri: r.uri, prefLabel: typeof r.prefLabel === "string" ? r.prefLabel : idOf(instance, r.uri),
       ...(typeof r.lang === "string" ? { lang: r.lang } : {}),
-      ...(matched ? { matchedLabel: matched } : {}),
-      ...(r.type !== undefined ? { ext: { skosmos: { types: many(r.type).filter((t): t is string => typeof t === "string") } } } : {})
+      ...(other !== undefined ? { matchedLabel: other } : {}),
+      ...(types.length ? { ext: { skosmos: { types } } } : {}),
+      onPref
     });
   }
-  return out;
+  const hits: HitList = [...byUri.values()].map(({ onPref: _onPref, ...hit }) => hit);
+  if (rows.length >= maxRows) hits.capped = true;
+  return hits;
 }
 
 /** Text from a typed or plain literal (`dct:created` is `{ type, value }`). */
@@ -103,10 +138,14 @@ export const skosmosAdapter: VocabularyAdapter = {
   texts: TEXTS,
   maxSuggestions: MAX_SUGGESTIONS,
 
+  idFromUri: (instance, uri) => afterBase(instance, uri),
+
   async schemeInfo(ctx, instance): Promise<SchemeInfo> {
+    // In the instance's language when it names one (the title of the source line of every answer); else the default.
+    const lang = instance.defaultLang;
     const [info, stats] = await Promise.all([
-      callRest(ctx, instance.baseUrl, "", {}, TTL.vocabulary),
-      callRest(ctx, instance.baseUrl, "vocabularyStatistics", {}, TTL.vocabulary).catch(() => null)
+      callRest(ctx, instance.baseUrl, "", { lang }, TTL.vocabulary),
+      callRest(ctx, instance.baseUrl, "vocabularyStatistics", { lang }, TTL.vocabulary).catch(() => null)
     ]);
     if (!info) throw new SkosmosProtocolError("The vocabulary service has no vocabulary at this address.", "");
     const schemes = many(info.conceptschemes).filter((s): s is Record<string, unknown> => !!s && typeof s === "object");
@@ -123,14 +162,15 @@ export const skosmosAdapter: VocabularyAdapter = {
     };
   },
 
+  // Labels in every language are searched (`lang` would limit that); `labellang` picks the labels shown.
   async search(ctx, instance, query) {
-    const lang = await langOf(ctx, instance);
-    return hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `*${query}*`, lang, maxhits: String(MAX_HITS) }));
+    const labellang = await langOf(ctx, instance);
+    return hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `*${query}*`, labellang, maxhits: String(MAX_HITS) }), MAX_HITS);
   },
 
   async suggest(ctx, instance, prefix) {
-    const lang = await langOf(ctx, instance);
-    return hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `${prefix}*`, lang, maxhits: String(MAX_SUGGESTIONS) }));
+    const labellang = await langOf(ctx, instance);
+    return hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `${prefix}*`, labellang, maxhits: String(MAX_SUGGESTIONS) }), MAX_SUGGESTIONS);
   },
 
   async getConcept(ctx, instance, id) {
@@ -145,8 +185,9 @@ export const skosmosAdapter: VocabularyAdapter = {
     const node = graph.find((n) => n.uri === uri);
     if (!node) return null;
     const byUri = new Map(graph.filter((n) => typeof n.uri === "string").map((n) => [n.uri as string, n]));
-    const labelOf = (u: string) => inLang(literals(byUri.get(u)?.prefLabel), lang)?.value;
-    const refs = (name: string) => uris(prop(node, name)).map((u) => ref(instance, u, labelOf(u), lang));
+    const labelOf = (u: string) => inLang(literals(byUri.get(u)?.prefLabel), lang);
+    // Each reference tagged with its label's own language, which may differ when the wanted one is missing.
+    const refs = (name: string) => uris(prop(node, name)).map((u) => { const l = labelOf(u); return ref(instance, u, l?.value, l?.lang); });
 
     const pref = inLang(literals(node.prefLabel), lang);
     const labels = (v: unknown): Label[] => literals(v).map((l) => ({ value: l.value, ...(l.lang ? { lang: l.lang } : {}) }));

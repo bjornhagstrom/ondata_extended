@@ -132,7 +132,7 @@ function resolveConcept(entries: Entries, vocab: string | undefined, idOrUri: st
   if (isUri && !(uri && belongsTo(uri, prefixesOf(instance.baseUrl, instance.conceptUriBase)))) {
     throw new ForeignConceptUriError(raw, instance.id);
   }
-  return { instance, adapter, id: localId(idOrUri) };
+  return { instance, adapter, id: (isUri ? adapter.idFromUri?.(instance, raw) : undefined) ?? localId(idOrUri) };
 }
 
 class ConceptNotFoundError extends Error {
@@ -644,8 +644,10 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
       const { instance, adapter } = resolve(entries, args.vocab);
       const [all, source] = await withSource(sourceOf, ctx, instance, adapter, () => adapter.search(ctx, instance, args.query));
       const shown = all.slice(0, args.limit);
-      return respond(ctx, args.response_format, { vocab: instance.id, query: args.query, count: all.length, concepts: shown, source },
-        () => hitsMarkdown(ctx, `Concepts matching "${ctx.output.sanitizeInline(args.query)}"`, shown, all.length), sourceMarkdown(ctx, source));
+      // Only a backend that says it cut the list adds `capped` (HitList); the answer is otherwise as before.
+      return respond(ctx, args.response_format, { vocab: instance.id, query: args.query, count: all.length, ...(all.capped ? { capped: true } : {}), concepts: shown, source },
+        () => hitsMarkdown(ctx, `Concepts matching "${ctx.output.sanitizeInline(args.query)}"`, shown, all.length) +
+          (all.capped ? "\n\nThe service stopped at its limit, so there may be more: use a more specific text." : ""), sourceMarkdown(ctx, source));
     }
   };
 
@@ -669,10 +671,10 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
       const shown = all.slice(0, args.limit);
       // A full list is capped only where the backend caps its suggestions (VocabularyAdapter.maxSuggestions).
       const cap = adapter.maxSuggestions;
-      const capped = cap !== undefined && all.length >= cap;
+      const capped = all.capped ?? (cap !== undefined && all.length >= cap);
       return respond(ctx, args.response_format, { vocab: instance.id, prefix: args.prefix, count: all.length, capped, concepts: shown, source },
         () => hitsMarkdown(ctx, `Suggestions for "${ctx.output.sanitizeInline(args.prefix)}"`, shown, all.length) +
-          (capped ? `\n\nThe service returns at most ${cap} suggestions; type more letters to narrow them.` : ""),
+          (capped ? `\n\nThe service ${cap !== undefined ? `returns at most ${cap} suggestions` : "stopped at its limit"}; type more letters to narrow them.` : ""),
         sourceMarkdown(ctx, source));
     }
   };

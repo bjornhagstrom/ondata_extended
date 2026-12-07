@@ -49,6 +49,11 @@ as served by the project's test instance at https://vocab.hagstrom.nu/unesco/, r
 licence covers `packages/profile-skos/tests/fixtures/snapshot/unesco-sample.ndjson`: 17 lines, unchanged, of the test
 instance's snapshot of that copy (https://vocab.hagstrom.nu/dumps/unesco.ndjson), taken on 2026-11-18.
 
+The test recordings in `packages/profile-skos/tests/fixtures/skosmos` are answers from the REST API of **Finto**
+(https://finto.fi/, the National Library of Finland) for **YSO, the General Finnish Ontology**, recorded unchanged as
+test input on 2026-12-07 and not part of the built servers; each `.meta.json` names its request. Licence: to be
+confirmed from Finto before this is published.
+
 ## Third-party dependencies
 
 | Package | License | Copyright |

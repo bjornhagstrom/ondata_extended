@@ -1,11 +1,12 @@
 /**
  * Skosmos's REST API (v1) over the engine's HTTP client. The instance's base URL is one vocabulary's REST root, e.g.
- * `https://api.finto.fi/rest/v1/yso/`; every call is a GET relative to it. Shapes, as recorded from Finto (Skosmos 2.x,
- * tests/fixtures/skosmos):
+ * `https://api.finto.fi/rest/v1/yso/`; every call is a GET relative to it. Shapes, as recorded from Finto
+ * (tests/fixtures/skosmos):
  * - JSON-LD with a short `@context`: `prefLabel`, `altLabel`, `broader`… as keys, `skos:definition` and the other
  *   notes with their prefix; a value is a string, `{ lang, value }`, `{ uri }`, or a list of these.
  * - `data?uri=…&format=application/json`: the concept and its neighbours in one `graph`.
  * - An unknown concept: HTTP 404 with a plain-text body.
+ * - `search`: `lang` limits the labels searched to that language; `labellang` only picks the labels returned.
  */
 
 import type { EngineContext } from "@ondata-extended/profile-contract";
@@ -25,6 +26,18 @@ export const TTL = { concept: 300, vocabulary: 3600 } as const;
 /** The REST endpoints this adapter uses; others are refused before a request is made. */
 const PATHS = ["", "vocabularyStatistics", "search", "data", "broader", "narrower", "related", "broaderTransitive", "topConcepts"] as const;
 export type SkosmosPath = (typeof PATHS)[number];
+/** The endpoints about one concept, where a 404 is Skosmos's answer for a concept it does not have. */
+const CONCEPT_PATHS: ReadonlySet<SkosmosPath> = new Set(["data", "broader", "narrower", "related", "broaderTransitive"]);
+
+/** JSON that names a vocabulary (an id or a title), so a maintenance page is not cached for the vocabulary's hour. */
+function namesVocabulary(a: { text: string }): boolean {
+  try {
+    const v = JSON.parse(a.text) as Record<string, unknown>;
+    return !!v && typeof v === "object" && (typeof v.id === "string" || typeof v.title === "string");
+  } catch {
+    return false;
+  }
+}
 
 export function restUrl(baseUrl: string, path: SkosmosPath, params: Record<string, string | undefined> = {}): string {
   const u = new URL(path, baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
@@ -33,8 +46,10 @@ export function restUrl(baseUrl: string, path: SkosmosPath, params: Record<strin
 }
 
 /**
- * One GET; the parsed JSON object, or null for a 404 (Skosmos's answer for an unknown concept). Any other non-2xx is
- * the engine's HttpStatusError; an edge answering for an unreachable origin is a TransportError.
+ * One GET; the parsed JSON object. Null only for a 404 from an endpoint about one concept (Skosmos's answer for an
+ * unknown concept): a 404 for the vocabulary, a search or its top concepts means the address names no vocabulary, a
+ * SkosmosProtocolError. Any other non-2xx is the engine's HttpStatusError; an edge answering for an unreachable origin
+ * is a TransportError. The vocabulary's own data (its root and statistics) is cached only when it names a vocabulary.
  */
 export async function callRest(
   ctx: EngineContext,
@@ -45,8 +60,10 @@ export async function callRest(
 ): Promise<Record<string, unknown> | null> {
   if (!(PATHS as readonly string[]).includes(path)) throw new SkosmosProtocolError(`Path "${path}" is not used by this adapter.`, path);
   const url = restUrl(baseUrl, path, params);
-  const res = await ctx.http.request(url, { method: "GET", headers: { accept: "application/json" } }, { cache: { ttlSeconds }, userAgent: "honest" });
-  if (res.status === 404) return null;
+  const cache = path === "" || path === "vocabularyStatistics" ? { ttlSeconds, accept: namesVocabulary } : { ttlSeconds };
+  const res = await ctx.http.request(url, { method: "GET", headers: { accept: "application/json" } }, { cache, userAgent: "honest" });
+  if (res.status === 404 && CONCEPT_PATHS.has(path)) return null;
+  if (res.status === 404) throw new SkosmosProtocolError("The vocabulary service has no vocabulary at this address.", path);
   if (res.status < 200 || res.status >= 300) {
     if ((res.status >= 520 && res.status <= 527) || res.status === 530) {
       throw new TransportError(`Network error: the vocabulary service could not be reached (HTTP ${res.status})`, url, true, "edge");

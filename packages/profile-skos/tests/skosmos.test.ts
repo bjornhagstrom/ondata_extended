@@ -32,7 +32,7 @@ function answer(url: URL): Response {
   const override = overrides.get(endpoint);
   if (override) return override();
   const uri = url.searchParams.get("uri");
-  if (uri && uri !== BIG_DATA) return new Response("404 Bad Request : no concept found with given uri", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+  if (uri && uri !== BIG_DATA) return new Response(fixture("data-missing"), { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
   switch (endpoint) {
     case "": return json(fixture("vocab"));
     case "vocabularyStatistics": return json(fixture("statistics"));
@@ -59,8 +59,8 @@ afterEach(() => {
   __setDnsResolverForTests(null);
 });
 
-async function client(vocabularies: readonly InstanceEntry<VocabExt>[] = YSO) {
-  const engine = createEngine({ configPrefixes: ["VOCAB"], configSource: {}, cacheOrigin: "https://t.internal" });
+async function client(vocabularies: readonly InstanceEntry<VocabExt>[] = YSO, configSource: Record<string, string> = {}) {
+  const engine = createEngine({ configPrefixes: ["VOCAB"], configSource, cacheOrigin: "https://t.internal" });
   const server = createMcpServer({ name: "t", version: "0" });
   registerProfiles(server, [createSkosProfile({ vocabularies })], engine);
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -79,7 +79,9 @@ const asked = (endpoint: string) => requested.filter((u) => u.pathname === `${ne
 describe("the Skosmos adapter", () => {
   it("describes the vocabulary from its REST root and statistics", async () => {
     const { info } = await asJson(await client(), "vocab_scheme_info", {}).then((j) => ({ info: j.scheme ?? j }));
-    expect(info.title).toBe("YSO - Yleinen suomalainen ontologia");
+    // In the instance's language: the root is asked with `lang`.
+    expect(info.title).toBe("YSO - General Finnish ontology");
+    expect(asked("")[0].searchParams.get("lang")).toBe("en");
     expect(info.uri).toBe(BASE);
     expect(info.languages).toEqual(["en", "fi", "se", "sv"]);
     expect(info.conceptCount).toBe(33320);
@@ -125,22 +127,42 @@ describe("the Skosmos adapter", () => {
     const r = await call(await client(), "vocab_get_concept", { id: "p999999999" });
     expect(r.isError).toBe(true);
     expect(r.text).toContain('No concept with id "p999999999"');
-    expect((await call(await client(), "vocab_broader", { id: "p999999999" })).isError).toBe(true);
+    const broader = await call(await client(), "vocab_broader", { id: "p999999999" });
+    expect(broader.isError).toBe(true);
+    expect(broader.text).toContain('No concept with id "p999999999"');
   });
 
-  it("searches labels containing the text, once per concept, and suggests by prefix", async () => {
+  it("searches labels in every language, once per concept, without collections, and says when the list was cut", async () => {
     const c = await client();
-    const hits = await asJson(c, "vocab_search_concepts", { query: "data" });
-    const ids = hits.concepts.map((h: { id: string }) => h.id);
-    expect(ids).toContain("p27202");
-    expect(ids.filter((id: string) => id === "p22051")).toHaveLength(1);
-    expect(hits.concepts.find((h: { id: string }) => h.id === "p38702").matchedLabel).toBe("compression of data");
-    expect(asked("search")[0].searchParams.get("query")).toBe("*data*");
-    expect(asked("search")[0].searchParams.get("lang")).toBe("en");
+    const hits = await asJson(c, "vocab_search_concepts", { query: "data", limit: 200 });
+    const ids: string[] = hits.concepts.map((h: { id: string }) => h.id);
+    const raw = JSON.parse(fixture("search")).results as { uri: string; type: string[] }[];
+    expect(new Set(ids).size).toBe(ids.length);
+    // p22051 matched on a hidden label and on its preferred label: no matched label shown.
+    expect(hits.concepts.find((h: { id: string }) => h.id === "p22051").matchedLabel).toBeUndefined();
+    // data compression (p38702) also matched on its preferred label; open data (p26655) only on "avoin data".
+    expect(hits.concepts.find((h: { id: string }) => h.id === "p38702").matchedLabel).toBeUndefined();
+    expect(hits.concepts.find((h: { id: string }) => h.id === "p26655").matchedLabel).toBe("avoin data");
+    // The recording's concept groups are not hits.
+    expect(raw.some((r) => r.uri.endsWith("/p26553"))).toBe(true);
+    expect(ids).not.toContain("p26553");
+    // 200 rows came back, the limit asked for: the list may be cut, and the answer says so.
+    expect(raw).toHaveLength(200);
+    expect(hits.capped).toBe(true);
+    expect((await call(c, "vocab_search_concepts", { query: "data" })).text).toContain("The service stopped at its limit");
+    const q = asked("search")[0].searchParams;
+    expect([q.get("query"), q.get("labellang"), q.get("lang"), q.get("maxhits")]).toEqual(["*data*", "en", null, "200"]);
+  });
+
+  it("suggests by prefix, and calls a list of 50 rows capped though fewer concepts remain", async () => {
+    const c = await client();
     const suggested = await asJson(c, "vocab_suggest", { prefix: "dat" });
-    expect(suggested.concepts.length).toBeGreaterThan(0);
-    expect(asked("search")[1].searchParams.get("query")).toBe("dat*");
-    expect(asked("search")[1].searchParams.get("maxhits")).toBe("50");
+    const rows = JSON.parse(fixture("suggest-dat")).results as { uri: string }[];
+    expect(rows).toHaveLength(50);
+    expect(suggested.count).toBe(new Set(rows.map((r) => r.uri)).size);
+    expect(suggested.capped).toBe(true);
+    const q = asked("search")[0].searchParams;
+    expect([q.get("query"), q.get("labellang"), q.get("maxhits")]).toEqual(["dat*", "en", "50"]);
   });
 
   it("lists broader, narrower, related and top concepts from their endpoints", async () => {
@@ -149,7 +171,7 @@ describe("the Skosmos adapter", () => {
     expect((await asJson(c, "vocab_narrower", { id: "p27202" })).concepts).toEqual([]);
     expect((await asJson(c, "vocab_related", { id: "p27202" })).concepts.map((r: { id: string }) => r.id)).toEqual(["p39975", "p40081"]);
     const top = (await asJson(c, "vocab_top_concepts", {})).concepts;
-    expect(top.map((r: { prefLabel: string }) => r.prefLabel)).toContain("objects");
+    expect(top.map((r: { id: string; prefLabel: string }) => [r.id, r.prefLabel])).toContainEqual(["p4762", "objects"]);
   });
 
   it("offers no random concept, and says what to do", async () => {
@@ -169,6 +191,73 @@ describe("the Skosmos adapter", () => {
     const r = await call(await client(), "vocab_search_concepts", { query: "data" });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("Skosmos vocabulary's REST root");
+  });
+
+  it("tags a relation's label with its own language when the wanted one is missing", async () => {
+    const c = await client([{ id: "yso", baseUrl: REST, ext: { adapter: "skosmos", conceptUriBase: BASE, defaultLang: "se" } }]);
+    const { concept } = await asJson(c, "vocab_get_concept", { id: "p27202" });
+    // research data (p40081) has no Sami label: its Finnish one, tagged fi, not se.
+    expect(concept.related.find((r: { id: string }) => r.id === "p40081")).toMatchObject({ prefLabel: "tutkimusdata", lang: "fi" });
+    expect(concept.related.find((r: { id: string }) => r.id === "p39975")).toMatchObject({ prefLabel: "datafika\u0161uvdna", lang: "se" });
+  });
+
+  it("maps a URI to its id by the concept URI base: an id with a slash, a hash URI", async () => {
+    const slash = await client([{ id: "yso", baseUrl: REST, ext: { adapter: "skosmos", conceptUriBase: "http://www.yso.fi/onto/", defaultLang: "en" } }]);
+    const { concept } = await asJson(slash, "vocab_get_concept", { id: BIG_DATA });
+    expect(concept.id).toBe("yso/p27202");
+    expect(asked("data")[0].searchParams.get("uri")).toBe(BIG_DATA);
+    requested = [];
+    const hash = await client([{ id: "voc", baseUrl: REST, ext: { adapter: "skosmos", conceptUriBase: "http://ex.org/voc#", defaultLang: "en" } }]);
+    expect((await call(hash, "vocab_get_concept", { id: "http://ex.org/voc#c1" })).text).toContain('No concept with id "c1"');
+    expect(asked("data")[0].searchParams.get("uri")).toBe("http://ex.org/voc#c1");
+  });
+
+  it("gives a concept outside the URI base its whole URI as id, never another concept's id", async () => {
+    overrides.set("broader", () => json(JSON.stringify({ uri: BIG_DATA, broader: [{ uri: "http://www.yso.fi/onto/koko/p72649", prefLabel: "elsewhere" }] })));
+    const refs = (await asJson(await client(), "vocab_broader", { id: "p27202" })).concepts;
+    expect(refs).toEqual([{ id: "http://www.yso.fi/onto/koko/p72649", uri: "http://www.yso.fi/onto/koko/p72649", prefLabel: "elsewhere", lang: "en" }]);
+  });
+
+  it("follows one broader chain for the path and stops at a cycle", async () => {
+    const up = (b: Record<string, string[]>) => Object.fromEntries(Object.entries(b).map(([k, v]) => [`${BASE}${k}`, { uri: `${BASE}${k}`, prefLabel: k, broader: v.map((x) => `${BASE}${x}`) }]));
+    overrides.set("broaderTransitive", () => json(JSON.stringify({ uri: BIG_DATA, broaderTransitive: up({ p27202: ["a", "b"], a: ["c"], b: ["c"], c: ["a"] }) })));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "p27202" });
+    expect(concept.path.map((r: { id: string }) => r.id)).toEqual(["c", "a", "p27202"]);
+  });
+
+  it("keeps the vocabulary's hour-long data out of the cache unless it names a vocabulary", async () => {
+    // Without a default language every call first reads the vocabulary root, cached for an hour.
+    const noLang = [{ id: "yso", baseUrl: REST, ext: { adapter: "skosmos", conceptUriBase: BASE } }] as InstanceEntry<VocabExt>[];
+    const c = await client(noLang, { VOCAB_CACHE_ENABLED: "true" });
+    overrides.set("", () => new Response("<html>maintenance</html>", { status: 200, headers: { "content-type": "text/html" } }));
+    expect((await call(c, "vocab_get_concept", { id: "p27202" })).isError).toBe(true);
+    overrides.delete("");
+    expect((await call(c, "vocab_get_concept", { id: "p27202" })).isError).toBe(false);
+  });
+
+  it("answers a 404 for a search, the top concepts or the vocabulary as a wrong address, not as nothing found", async () => {
+    const notFound = () => new Response("Not found", { status: 404, headers: { "content-type": "text/plain" } });
+    for (const [endpoint, tool, args] of [["search", "vocab_search_concepts", { query: "data" }], ["topConcepts", "vocab_top_concepts", {}], ["", "vocab_scheme_info", {}]] as const) {
+      overrides.clear();
+      overrides.set(endpoint, notFound);
+      const r = await call(await client(), tool, args);
+      expect(r.isError, endpoint).toBe(true);
+      expect(r.text, endpoint).toContain("Skosmos vocabulary's REST root");
+    }
+  });
+
+  it("names an unreachable service, another status, a JSON list and missing statistics plainly", async () => {
+    overrides.set("search", () => new Response("", { status: 522 }));
+    expect((await call(await client(), "vocab_search_concepts", { query: "data" })).text).toContain("did not answer");
+    overrides.set("search", () => new Response("", { status: 500 }));
+    expect((await call(await client(), "vocab_search_concepts", { query: "data" })).text).toContain("refused the request");
+    overrides.set("search", () => json("[]"));
+    expect((await call(await client(), "vocab_search_concepts", { query: "data" })).text).toContain("Skosmos vocabulary's REST root");
+    overrides.clear();
+    overrides.set("vocabularyStatistics", () => new Response("", { status: 500 }));
+    const info = await asJson(await client(), "vocab_scheme_info", {});
+    expect((info.scheme ?? info).title).toBe("YSO - General Finnish ontology");
+    expect((info.scheme ?? info).conceptCount).toBeUndefined();
   });
 
   it("reads notes in every SKOS note property, with their language", async () => {

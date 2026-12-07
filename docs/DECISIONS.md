@@ -1439,11 +1439,25 @@ report. Revisit only if a portal is seen sending gzip without the header.
 - **What**: `src/adapters/skosmos/` reads one vocabulary through Skosmos's REST API v1: `baseUrl` is the
   vocabulary's REST root (e.g. `https://api.finto.fi/rest/v1/yso/`), `ext.adapter` is `skosmos`, and
   `ext.conceptUriBase` is required, since the tools pass a local id and Skosmos is asked by URI. Labels follow
-  `ext.defaultLang`, else the vocabulary's own default. All nine reading tools work through it except
-  vocab_random_concept (not offered); it has no change tools. Its own words come through `texts` (its error hints),
-  and it caps suggestions at 50, as it asks for no more. No tool changed for it: the contract and the tools held.
-- **Fixtures**: answers recorded from Finto's public API for YSO on 2026-12-07 (about a dozen GET requests, two
-  seconds apart, with an honest user agent); notes are tested with a synthetic addition, since the recorded concept has none.
+  `ext.defaultLang`, else the vocabulary's own default. Search covers labels in every language (`labellang`, not
+  `lang`, which would limit the labels searched; checked live), one hit per concept, collections left out. All nine
+  reading tools work through it except vocab_random_concept (not offered); it has no change tools. A 404 means "no
+  such concept" only from the endpoints about one concept; elsewhere it is a wrong address. The vocabulary's own data
+  is cached for its hour only when it names a vocabulary, as for TemaTres.
+- **Contract**: two additions, both optional and generic. `HitList.capped`: a backend may say it cut a list at its
+  limit (Skosmos returns one row per matching label, so 50 rows may be fewer concepts); vocab_search_concepts then
+  adds `capped: true` and a line, and says nothing new for TemaTres. `idFromUri`: a backend may map a concept URI to
+  its id when the id is not the URI's last path segment (a hash URI, an id with a slash). A concept outside the URI
+  base keeps its whole URI as its id, so no id names another concept. No tool was otherwise changed for it.
+- **Fixtures**: answers recorded from Finto's public API for YSO on 2026-12-07 (about fifteen GET requests, two
+  seconds apart, with an honest user agent), each `.meta.json` naming its request; notes, a cycle and errors are
+  tested with synthetic answers. Attribution in `NOTICE.md`; the licence is to be confirmed before publishing.
 - **Not done**: no deployment lists a Skosmos vocabulary yet (a host adds one to its list and allows its domain);
-  an unlisted address is still read as TemaTres; Skosmos's own search options (several vocabularies at once, type and
-  group filters) are not used; the path follows one broader chain where a concept has several.
+  an unlisted address is still read as TemaTres; Skosmos's own search options (several vocabularies, type and group
+  filters) are not used; the path follows one broader chain where a concept has several; a concept outside the URI
+  base can be listed but not opened by its id.
+- **Reviewed**: mcp-reviewer, 2026-12-07: no blocker. Fixed: attribution; `capped` counted on rows, not concepts; the
+  hour-long cache guarded; 404 outside the concept endpoints a wrong address; a hit's matched label preferring the
+  preferred-label row, never a hidden label; ids outside the base and URIs with a hash or slash; tests for each
+  (the cycle guard, the error statuses, the shape check, missing statistics); a relation label tagged with its own
+  language; the root and statistics asked in the instance's language; the requests named in the fixtures.
