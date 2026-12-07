@@ -1451,7 +1451,9 @@ report. Revisit only if a portal is seen sending gzip without the header.
   base keeps its whole URI as its id, so no id names another concept. No tool was otherwise changed for it.
 - **Fixtures**: answers recorded from Finto's public API for YSO on 2026-12-07 (about fifteen GET requests, two
   seconds apart, with an honest user agent), each `.meta.json` naming its request; notes, a cycle and errors are
-  tested with synthetic answers. Attribution in `NOTICE.md`; the licence is to be confirmed before publishing.
+  tested with synthetic answers. YSO is CC BY 4.0 (its concept scheme's `dct:license`, read through Finto's API on
+  2026-12-07); Finto's API has no usage restrictions beyond asking for one request at a time. Attribution, licence
+  and creators in `NOTICE.md`; the MIT licence covers the code, not these recordings.
 - **Not done**: no deployment lists a Skosmos vocabulary yet (a host adds one to its list and allows its domain);
   an unlisted address is still read as TemaTres; Skosmos's own search options (several vocabularies, type and group
   filters) are not used; the path follows one broader chain where a concept has several; a concept outside the URI

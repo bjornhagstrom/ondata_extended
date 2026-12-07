@@ -51,8 +51,12 @@ instance's snapshot of that copy (https://vocab.hagstrom.nu/dumps/unesco.ndjson)
 
 The test recordings in `packages/profile-skos/tests/fixtures/skosmos` are answers from the REST API of **Finto**
 (https://finto.fi/, the National Library of Finland) for **YSO, the General Finnish Ontology**, recorded unchanged as
-test input on 2026-12-07 and not part of the built servers; each `.meta.json` names its request. Licence: to be
-confirmed from Finto before this is published.
+test input on 2026-12-07 and not part of the built servers; each `.meta.json` names its request. The YSO data in
+them is licensed under the Creative Commons Attribution 4.0 International licence
+(https://creativecommons.org/licenses/by/4.0/), as YSO's concept scheme states (`dct:license`). YSO was created by the
+National Library of Finland, the Semantic Computing Research Group (SeCo) and the Finnish Terminology Centre TSK.
+Source: YSO on Finto (https://finto.fi/yso/en/). The answers are unchanged; only the request details were added, in
+the separate `.meta.json` files.
 
 ## Third-party dependencies
 
