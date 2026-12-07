@@ -129,7 +129,7 @@ function resolveConcept(entries: Entries, vocab: string | undefined, idOrUri: st
     if (best) chosen = best.id;
   }
   const { instance, adapter } = resolver.resolve(chosen);
-  if (isUri && !(uri && belongsTo(uri, prefixesOf(instance.baseUrl, instance.conceptUriBase)))) {
+  if (isUri && !adapter.acceptsAnyUri?.(instance) && !(uri && belongsTo(uri, prefixesOf(instance.baseUrl, instance.conceptUriBase)))) {
     throw new ForeignConceptUriError(raw, instance.id);
   }
   return { instance, adapter, id: (isUri ? adapter.idFromUri?.(instance, raw) : undefined) ?? localId(idOrUri) };

@@ -2,9 +2,11 @@
  * The Skosmos adapter: one vocabulary of a Skosmos installation, read through its REST API (v1), as SKOS.
  *
  * Configuration (the deployment's list): `baseUrl` is the vocabulary's REST root (e.g.
- * `https://api.finto.fi/rest/v1/yso/`), `ext.adapter` is "skosmos", and `ext.conceptUriBase` is required: the text
- * before the local id in the vocabulary's concept URIs (e.g. `http://www.yso.fi/onto/yso/`), since the tools pass a
- * local id and Skosmos is asked by URI. `ext.defaultLang` picks the labels; without it, the vocabulary's own default.
+ * `https://api.finto.fi/rest/v1/yso/`), `ext.adapter` is "skosmos", and `ext.conceptUriBase`, the text before the
+ * local id in the vocabulary's concept URIs (e.g. `http://www.yso.fi/onto/yso/`), gives short ids. Without it (a
+ * vocabulary listed without one, or read by its address alone) every concept is named by its whole URI, as the answers
+ * give it, and Skosmos itself says whether a URI is one of the vocabulary's concepts. `ext.defaultLang` picks the
+ * labels; without it, the vocabulary's own default.
  *
  * Read only: no random concept, no changes.
  */
@@ -13,11 +15,11 @@ import type { EngineContext } from "@ondata-extended/profile-contract";
 import type { AdapterTexts, Concept, ConceptRef, HitList, Label, Mapping, Note, SchemeInfo, SearchHit, VocabularyAdapter, VocabularyInstance } from "../../model.js";
 import { TTL, SkosmosProtocolError, callRest, inLang, literals, many, prop, uris } from "./client.js";
 
-/** A Skosmos vocabulary listed without the concept URI base it needs. */
-export class SkosmosConfigError extends Error {
-  constructor(vocab: string) {
-    super(`The vocabulary "${vocab}" is read through Skosmos but has no concept URI base configured.`);
-    this.name = "SkosmosConfigError";
+/** A short id given for a Skosmos vocabulary without a concept URI base, where a concept is named by its whole URI. */
+export class SkosmosUriNeededError extends Error {
+  constructor(vocab: string, id: string) {
+    super(`The vocabulary "${vocab}" has no concept URI base here, so "${id}" cannot be turned into a concept URI.`);
+    this.name = "SkosmosUriNeededError";
   }
 }
 
@@ -29,21 +31,24 @@ const MAX_HITS = 200;
 const NOTE_PROPERTIES: readonly Note["type"][] = ["definition", "scopeNote", "historyNote", "editorialNote", "changeNote", "example", "note"];
 const MAPPING_PROPERTIES = ["exactMatch", "closeMatch", "broadMatch", "narrowMatch", "relatedMatch"] as const;
 
-function uriBase(instance: VocabularyInstance): string {
-  if (!instance.conceptUriBase) throw new SkosmosConfigError(instance.id);
-  return instance.conceptUriBase;
-}
-
 const isUri = (v: string) => /^https?:\/\//i.test(v);
 /** A URI without its scheme, so `http:` and `https:` forms of one concept compare equal. */
 const schemeless = (u: string) => u.replace(/^https?:/i, "");
 
-/** The concept URI for a local id; an id that is itself a URI (a concept outside the base, see idOf) as it is. */
-const conceptUri = (instance: VocabularyInstance, id: string) => (isUri(id) ? id : `${uriBase(instance)}${id}`);
+/**
+ * The concept URI for an id: an id that is itself a URI (a concept outside the base, or any concept where there is no
+ * base, see idOf) as it is; a local id after the base. A local id without a base is refused before any request.
+ */
+function conceptUri(instance: VocabularyInstance, id: string): string {
+  if (isUri(id)) return id;
+  if (!instance.conceptUriBase) throw new SkosmosUriNeededError(instance.id, id);
+  return `${instance.conceptUriBase}${id}`;
+}
 
-/** What follows the concept URI base, when the URI starts with it. */
+/** What follows the concept URI base, when there is one and the URI starts with it. */
 function afterBase(instance: VocabularyInstance, uri: string): string | undefined {
-  const base = schemeless(uriBase(instance));
+  if (!instance.conceptUriBase) return undefined;
+  const base = schemeless(instance.conceptUriBase);
   const u = schemeless(uri);
   return u.startsWith(base) && u.length > base.length ? u.slice(base.length) : undefined;
 }
@@ -78,6 +83,7 @@ function refsFrom(instance: VocabularyInstance, list: unknown, lang: string | un
   return out;
 }
 
+const SKOS_CONCEPT = "http://www.w3.org/2004/02/skos/core#Concept";
 const typesOf = (v: unknown) => many(v).filter((t): t is string => typeof t === "string");
 /** A concept group or other collection, not a concept (Skosmos's search returns both). */
 const isCollection = (types: string[]) => types.some((t) => /(^|[#/:])Collection$|ConceptGroup$/.test(t)) && !types.some((t) => /(^|[#/:])Concept$/.test(t));
@@ -154,7 +160,7 @@ const plain = (v: unknown): string | undefined => literals(v)[0]?.value;
 
 const TEXTS: AdapterTexts = {
   describeError(error) {
-    if (error instanceof SkosmosConfigError) return "→ Tell the user: this server's vocabulary list needs a concept URI base for it.";
+    if (error instanceof SkosmosUriNeededError) return "→ Give the concept's full URI as id, as vocab_search_concepts and vocab_top_concepts give it.";
     if (!(error instanceof SkosmosProtocolError)) return null;
     return "→ The address may not be a Skosmos vocabulary's REST root (…/rest/v1/<vocabulary>/), or the service is misconfigured. Check the base URL.";
   }
@@ -165,11 +171,13 @@ export const skosmosAdapter: VocabularyAdapter = {
   texts: TEXTS,
   maxSuggestions: MAX_SUGGESTIONS,
 
-  idFromUri: (instance, uri) => afterBase(instance, uri),
+  // Without a base, the whole URI is the id.
+  idFromUri: (instance, uri) => (instance.conceptUriBase ? afterBase(instance, uri) : uri.trim()),
+  // Without a base, any URI: Skosmos answers only for the vocabulary's own concepts (404 or no such node otherwise).
+  acceptsAnyUri: (instance) => !instance.conceptUriBase,
 
-  // A vocabulary's REST root: …/rest/v1/<vocabulary>/. Read by address it has no concept URI base, so its tools other
-  // than vocab_scheme_info say, before any request, that the vocabulary must be listed with one (SkosmosConfigError)
-  // rather than fail as another backend.
+  // A vocabulary's REST root: …/rest/v1/<vocabulary>/. Read by its address, it has no concept URI base, so its concepts
+  // are named by their whole URIs.
   recognizes: (url) => /\/rest\/v1\/[^/]+\/?$/.test(url.pathname) && !url.search,
 
   async schemeInfo(ctx, instance): Promise<SchemeInfo> {
@@ -198,14 +206,12 @@ export const skosmosAdapter: VocabularyAdapter = {
   // for one row per concept, so a vocabulary with many languages fills the limit with concepts, not with one concept's
   // labels (an installation that ignores it still gets one hit per concept, see hitsFrom).
   async search(ctx, instance, query) {
-    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const labellang = await langOf(ctx, instance);
     const hits = hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `*${query}*`, labellang, maxhits: String(MAX_HITS), unique: "true" }), MAX_HITS);
     return hits.length ? hits : ((await byLongestWord(ctx, instance, query, labellang, "search")) ?? hits);
   },
 
   async suggest(ctx, instance, prefix) {
-    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const labellang = await langOf(ctx, instance);
     const hits = hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `${prefix}*`, labellang, maxhits: String(MAX_SUGGESTIONS), unique: "true" }), MAX_SUGGESTIONS);
     if (hits.length) return hits;
@@ -218,7 +224,6 @@ export const skosmosAdapter: VocabularyAdapter = {
   },
 
   async getConcept(ctx, instance, id) {
-    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const uri = conceptUri(instance, id);
     const lang = await langOf(ctx, instance);
     const [data, up] = await Promise.all([
@@ -229,6 +234,9 @@ export const skosmosAdapter: VocabularyAdapter = {
     const graph = many(data.graph).filter((n): n is Record<string, unknown> => !!n && typeof n === "object");
     const node = graph.find((n) => n.uri === uri);
     if (!node) return null;
+    // Without a base any URI may be asked, and an answer may describe it only as another concept's match: a concept of
+    // this vocabulary is typed as one.
+    if (!instance.conceptUriBase && !typesOf(node.type).some((t) => t === "skos:Concept" || t === SKOS_CONCEPT)) return null;
     const byUri = new Map(graph.filter((n) => typeof n.uri === "string").map((n) => [n.uri as string, n]));
     const labelOf = (u: string) => inLang(literals(byUri.get(u)?.prefLabel), lang);
     // Each reference tagged with its label's own language, which may differ when the wanted one is missing.
@@ -266,28 +274,24 @@ export const skosmosAdapter: VocabularyAdapter = {
   },
 
   async broader(ctx, instance, id) {
-    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const lang = await langOf(ctx, instance);
     const a = await callRest(ctx, instance.baseUrl, "broader", { uri: conceptUri(instance, id), lang });
     return a ? refsFrom(instance, a.broader, lang) : null;
   },
 
   async narrower(ctx, instance, id) {
-    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const lang = await langOf(ctx, instance);
     const a = await callRest(ctx, instance.baseUrl, "narrower", { uri: conceptUri(instance, id), lang });
     return a ? refsFrom(instance, a.narrower, lang) : null;
   },
 
   async related(ctx, instance, id) {
-    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const lang = await langOf(ctx, instance);
     const a = await callRest(ctx, instance.baseUrl, "related", { uri: conceptUri(instance, id), lang });
     return a ? refsFrom(instance, a.related, lang) : null;
   },
 
   async topConcepts(ctx, instance) {
-    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const lang = await langOf(ctx, instance);
     const a = await callRest(ctx, instance.baseUrl, "topConcepts", { lang });
     return a ? refsFrom(instance, a.topconcepts, lang) : [];

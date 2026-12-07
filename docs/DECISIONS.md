@@ -1569,3 +1569,20 @@ report. Revisit only if a portal is seen sending gzip without the header.
   suggestion cut from the second request, the hidden and other-language label fields and the user's wildcards; the
   `unique` answers recorded from Finto (`search-unique`, `suggest-dat-unique`) are served when the parameter is sent;
   words split at punctuation; the AGROVOC smoke case asks for 200 hits, and the smoke's time limit is ten minutes.
+
+## 2026-12-07: A Skosmos vocabulary read by its address alone
+
+- **Why**: an unlisted Skosmos REST root was recognized but could only give its scheme information; its other tools
+  said it had to be listed with a concept URI base, which Skosmos's REST answers do not give.
+- **What**: without a concept URI base (read by its address, or listed without one) a Skosmos vocabulary names every
+  concept by its whole URI, as its answers give it, and takes any concept URI: Skosmos itself answers only for the
+  vocabulary's own concepts (404 for another vocabulary's, as UNESCO's and Finto's installations do), and a URI the
+  answer holds only untyped, as another concept's match, is not a concept. A new optional adapter method,
+  `acceptsAnyUri(instance)`, lets the resolver skip its own check that a URI belongs to the vocabulary only then; with
+  a base, a URI outside it is refused before any request, as before. A short id without a base is refused before any
+  request, with the hint to give the full URI. The snapshot wrapper passes `idFromUri` and `acceptsAnyUri` on (no
+  adapter used with a snapshot has them today).
+- **Unchanged**: listed vocabularies with a base keep their short ids; the deployment's allowlist still decides what
+  is reachable.
+- **Smoke**: a case can set `"unlisted": true` to go to a second server with an empty list (same engine, so the same
+  pacing); five such cases read the UNESCO Thesaurus and AGROVOC by address alone. Tried live 2026-12-07, 44/44.

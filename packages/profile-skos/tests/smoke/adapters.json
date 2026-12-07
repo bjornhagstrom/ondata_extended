@@ -49,6 +49,12 @@
     { "name": "agrovoc suggest", "tool": "vocab_suggest", "args": { "vocab": "agrovoc", "prefix": "big dat" }, "expect": { "jsonPath": "concepts", "firstId": "c_7c4a6cf2" } },
     { "name": "agrovoc concept by URI", "tool": "vocab_get_concept", "args": { "id": "http://aims.fao.org/aos/agrovoc/c_12332" }, "expect": { "jsonPath": "concept.broader", "containsId": "c_1474" } },
     { "name": "agrovoc narrower", "tool": "vocab_narrower", "args": { "vocab": "agrovoc", "id": "c_12332" }, "expect": { "jsonPath": "concepts", "containsId": "c_7552" } },
-    { "name": "agrovoc top concepts", "tool": "vocab_top_concepts", "args": { "vocab": "agrovoc" }, "expect": { "jsonPath": "concepts", "containsId": "c_4788" } }
+    { "name": "agrovoc top concepts", "tool": "vocab_top_concepts", "args": { "vocab": "agrovoc" }, "expect": { "jsonPath": "concepts", "containsId": "c_4788" } },
+
+    { "unlisted": true, "name": "unesco by address search", "tool": "vocab_search_concepts", "args": { "vocab": "https://vocabularies.unesco.org/rest/v1/unesco/", "query": "library automation" }, "expect": { "jsonPath": "concepts", "containsId": "http://vocabularies.unesco.org/thesaurus/concept2730" } },
+    { "unlisted": true, "name": "unesco by address concept by URI", "tool": "vocab_get_concept", "args": { "vocab": "https://vocabularies.unesco.org/rest/v1/unesco/", "id": "http://vocabularies.unesco.org/thesaurus/concept2730" }, "expect": { "jsonPath": "concept.prefLabel", "equals": "Library automation" } },
+    { "unlisted": true, "name": "agrovoc by address broader", "tool": "vocab_broader", "args": { "vocab": "https://agrovoc.fao.org/browse/rest/v1/agrovoc/", "id": "http://aims.fao.org/aos/agrovoc/c_12332" }, "expect": { "jsonPath": "concepts", "containsId": "http://aims.fao.org/aos/agrovoc/c_1474" } },
+    { "unlisted": true, "name": "agrovoc by address another vocabulary's concept", "tool": "vocab_get_concept", "args": { "vocab": "https://agrovoc.fao.org/browse/rest/v1/agrovoc/", "id": "http://vocabularies.unesco.org/thesaurus/concept2730" }, "expect": { "isError": true, "textContains": "No concept with id" } },
+    { "unlisted": true, "name": "agrovoc by address short id", "tool": "vocab_get_concept", "args": { "vocab": "https://agrovoc.fao.org/browse/rest/v1/agrovoc/", "id": "c_12332" }, "expect": { "isError": true, "textContains": "full URI" } }
   ]
 }
