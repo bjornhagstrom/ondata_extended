@@ -203,7 +203,7 @@ export const kbAdapter: VocabularyAdapter = {
   idFromUri: (instance, uri) => afterBase(instance, uri),
 
   // A vocabulary's own URI on id.kb.se: https://id.kb.se/term/<vocabulary>, nothing after it.
-  recognizes: (url) => url.protocol === "https:" && url.hostname === "id.kb.se" && /^\/term\/[^/]+\/?$/.test(url.pathname) && !url.search,
+  recognizes: (url) => url.protocol === "https:" && url.hostname === "id.kb.se" && /^\/term\/[^/]+\/?$/.test(url.pathname) && !/[?#]/.test(url.href),
 
   async schemeInfo(ctx, instance): Promise<SchemeInfo> {
     const uri = schemeUri(instance);
@@ -290,7 +290,8 @@ export const kbAdapter: VocabularyAdapter = {
   },
 
   // Most concepts of these vocabularies have no broader one (about half of Svenska ämnesord's 35,000), so a list of
-  // them would be the vocabulary, not its top; none is listed, and the tool's description says why (TEXTS).
+  // them would be the vocabulary, not its top; none is listed, and the tool's description says why (TEXTS), or the
+  // answer itself when the vocabulary is read by its address and not listed.
   async topConcepts() {
     return [];
   },

@@ -1514,10 +1514,18 @@ report. Revisit only if a portal is seen sending gzip without the header.
 - **What**: an optional contract method, `recognizes(url)`, lets an adapter claim an address by its shape alone, with
   no request; the resolver takes the first that does, else TemaTres (whose services.php may sit at any path, so it has
   no shape of its own). KB claims `https://id.kb.se/term/<vocabulary>` and reads it fully with no configuration.
-  Skosmos claims a REST root (`…/rest/v1/<vocabulary>/`): its scheme information works, and its other tools say the
-  vocabulary must be listed with a concept URI base, which its root answer does not give in general. The deployment's
+  Skosmos claims a REST root (`…/rest/v1/<vocabulary>/`): its scheme information works, and its other tools say,
+  before any request about concepts, that the vocabulary must be listed with a concept URI base, which its root answer
+  does not give in general. An address with a query or fragment is not claimed. The deployment's
   allowlist still decides what is reachable, so nothing becomes reachable that was not.
 - **Descriptions**: an adapter reached only by recognizing an address adds no sentence to the tools' descriptions,
-  so a deployment that lists only TemaTres vocabularies keeps its descriptions as they are.
+  so a deployment that lists only TemaTres vocabularies keeps its descriptions as they are. Where such an adapter's
+  sentence explains an answer, the answer carries it as `note`: an empty top-concept list (KB has none by design) and
+  an empty search (KB finds a word from its start only).
 - **Not done**: a Skosmos vocabulary by address alone (it would need its URI space, from the vocabulary's own data or
-  a first concept); TemaTres still takes every other address.
+  a first concept); a Skosmos concept URI given with such an address is refused as not belonging to it, since it is
+  not under the REST root; TemaTres still takes every other address.
+- **Reviewed**: mcp-reviewer, 2026-12-07: no blocker. Fixed: a KB vocabulary read by address lacked the sentences
+  that explain its empty top list and prefix search (now `note` in those answers); unlisted Skosmos failed only after
+  requests, and not for every tool (now before any request about concepts, in all seven); KB claimed an address with
+  `#` or a bare `?` it then could not read; a test that the allowlist still stops a recognized address.

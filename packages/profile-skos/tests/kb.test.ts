@@ -334,6 +334,33 @@ describe("the KB adapter", () => {
     expect(concept.path.map((r: { id: string }) => r.id)).toEqual(["Datavetenskap", "Systemutveckling", "RUP"]);
     expect((await asJson(c, "vocab_scheme_info", { vocab: `${SCHEME}/` }).then((j) => j.scheme ?? j)).title).toBe("Svenska ämnesord");
   });
+
+  it("says in the answer what the descriptions do not, when the vocabulary is read by its address", async () => {
+    const c = await client([]);
+    const tools = (await c.listTools()).tools;
+    // A deployment that lists no KB vocabulary keeps its descriptions.
+    expect(tools.find((t) => t.name === "vocab_top_concepts")!.description).not.toContain("id.kb.se");
+    expect(tools.find((t) => t.name === "vocab_search_concepts")!.description).not.toContain("id.kb.se");
+    const top = await asJson(c, "vocab_top_concepts", { vocab: SCHEME });
+    expect(top.concepts).toEqual([]);
+    expect(top.note).toContain("most of its concepts have no broader concept");
+    expect((await call(c, "vocab_top_concepts", { vocab: SCHEME })).text).toContain("most of its concepts have no broader concept");
+    overrides.set("find", (u) => (u.searchParams.get("_limit") === "0" ? answer(u) : ld(JSON.stringify({ totalItems: 0, items: [] }))));
+    const none = await asJson(c, "vocab_search_concepts", { vocab: SCHEME, query: "metadata" });
+    expect(none.count).toBe(0);
+    expect(none.note).toContain("a word is found from its start only");
+    // Listed, the descriptions say it, and the answer adds nothing.
+    overrides.clear();
+    const listed = await asJson(await client(), "vocab_top_concepts", {});
+    expect(listed.note).toBeUndefined();
+  });
+
+  it("reaches a recognized address only where the allowlist allows it", async () => {
+    const c = await client([], { VOCAB_ALLOWED_DOMAINS: "vocab.example.org" });
+    const r = await call(c, "vocab_scheme_info", { vocab: SCHEME });
+    expect(r.isError).toBe(true);
+    expect(requested).toEqual([]);
+  });
 });
 
 describe("an unlisted address, by its shape", () => {
@@ -350,6 +377,8 @@ describe("an unlisted address, by its shape", () => {
       "https://vocab.example.org/tematres/services.php",
       "https://id.kb.se/term/sao/RUP",
       "https://id.kb.se/term/sao?x=1",
+      "https://id.kb.se/term/sao?",
+      "https://id.kb.se/term/sao#it",
       "http://id.kb.se/term/sao",
       "https://id.kb.se.example.org/term/sao",
       "https://api.finto.fi/rest/v1/yso/search",
