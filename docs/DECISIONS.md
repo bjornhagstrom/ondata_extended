@@ -1575,14 +1575,26 @@ report. Revisit only if a portal is seen sending gzip without the header.
 - **Why**: an unlisted Skosmos REST root was recognized but could only give its scheme information; its other tools
   said it had to be listed with a concept URI base, which Skosmos's REST answers do not give.
 - **What**: without a concept URI base (read by its address, or listed without one) a Skosmos vocabulary names every
-  concept by its whole URI, as its answers give it, and takes any concept URI: Skosmos itself answers only for the
-  vocabulary's own concepts (404 for another vocabulary's, as UNESCO's and Finto's installations do), and a URI the
-  answer holds only untyped, as another concept's match, is not a concept. A new optional adapter method,
-  `acceptsAnyUri(instance)`, lets the resolver skip its own check that a URI belongs to the vocabulary only then; with
-  a base, a URI outside it is refused before any request, as before. A short id without a base is refused before any
-  request, with the hint to give the full URI. The snapshot wrapper passes `idFromUri` and `acceptsAnyUri` on (no
-  adapter used with a snapshot has them today).
+  concept by its whole URI, as its answers give it, and takes any concept URI when it is named (`vocab`): Skosmos
+  itself says whether a URI is one of the vocabulary's concepts. Tried on 2026-12-07: FAO's installation answered 404
+  for a UNESCO concept (a smoke case), UNESCO's for an AGROVOC concept and Finto's `broader` for a KOKO concept (by
+  hand); Finto's `data` answered 200 for that KOKO URI, which it holds only as a YSO concept's match, so without a
+  base a node must be typed `skos:Concept` to be a concept. A new optional adapter method, `acceptsAnyUri(instance)`,
+  lets the resolver skip its own check that a URI belongs to the vocabulary, only then and only when `vocab` names
+  the vocabulary: a URI alone never picks such a vocabulary (it has no prefix), so without `vocab` it goes by prefix
+  as before and is refused with the hint to name the vocabulary, never asked of the default and called not found.
+  With a base, a URI outside it is refused before any request, as before. A short id without a base is refused
+  before any request about it, with the hint to give the full URI.
 - **Unchanged**: listed vocabularies with a base keep their short ids; the deployment's allowlist still decides what
   is reachable.
+- **Not done**: a Skosmos vocabulary without a base behind a snapshot (the snapshot gives short ids; no deployment
+  has one); the `skos:Concept` check with a base, where ids are confined to the base already.
+- **Reviewed**: mcp-reviewer, 2026-12-07: no blocker. Fixed: the snapshot wrapper forwarded the new methods untested
+  and only halfway -> removed, recorded under Not done; a whole URI without `vocab` could go to a baseless default
+  and be "not found" there -> taken only when the vocabulary is named, tested with two entries; broader, narrower and
+  related read the vocabulary's root before refusing a short id -> refused first, tested with the root not
+  answering; the 404 claim named installations not tried -> says what was tried; a concept group is not a concept
+  either, tested. Not changed: the Deviation list holds CKAN and parliament rows only (SKOS-only changes are in
+  DECISIONS).
 - **Smoke**: a case can set `"unlisted": true` to go to a second server with an empty list (same engine, so the same
   pacing); five such cases read the UNESCO Thesaurus and AGROVOC by address alone. Tried live 2026-12-07, 44/44.

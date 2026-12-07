@@ -413,8 +413,6 @@ export function withSnapshot(live: VocabularyAdapter, url: string): VocabularyAd
     id: live.id,
     ...(live.texts ? { texts: live.texts } : {}),
     ...(live.maxSuggestions !== undefined ? { maxSuggestions: live.maxSuggestions } : {}),
-    ...(live.idFromUri ? { idFromUri: live.idFromUri } : {}),
-    ...(live.acceptsAnyUri ? { acceptsAnyUri: live.acceptsAnyUri } : {}),
     async schemeInfo(ctx, instance) {
       const info = await live.schemeInfo(ctx, instance);
       // The live service may count alternative terms too; a loaded snapshot knows its concepts. Never loaded for this.

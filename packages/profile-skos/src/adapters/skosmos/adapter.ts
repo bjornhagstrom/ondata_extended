@@ -274,20 +274,23 @@ export const skosmosAdapter: VocabularyAdapter = {
   },
 
   async broader(ctx, instance, id) {
+    const uri = conceptUri(instance, id); // a short id without a base is refused before any request
     const lang = await langOf(ctx, instance);
-    const a = await callRest(ctx, instance.baseUrl, "broader", { uri: conceptUri(instance, id), lang });
+    const a = await callRest(ctx, instance.baseUrl, "broader", { uri, lang });
     return a ? refsFrom(instance, a.broader, lang) : null;
   },
 
   async narrower(ctx, instance, id) {
+    const uri = conceptUri(instance, id); // a short id without a base is refused before any request
     const lang = await langOf(ctx, instance);
-    const a = await callRest(ctx, instance.baseUrl, "narrower", { uri: conceptUri(instance, id), lang });
+    const a = await callRest(ctx, instance.baseUrl, "narrower", { uri, lang });
     return a ? refsFrom(instance, a.narrower, lang) : null;
   },
 
   async related(ctx, instance, id) {
+    const uri = conceptUri(instance, id); // a short id without a base is refused before any request
     const lang = await langOf(ctx, instance);
-    const a = await callRest(ctx, instance.baseUrl, "related", { uri: conceptUri(instance, id), lang });
+    const a = await callRest(ctx, instance.baseUrl, "related", { uri, lang });
     return a ? refsFrom(instance, a.related, lang) : null;
   },
 

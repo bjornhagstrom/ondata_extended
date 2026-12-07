@@ -294,22 +294,25 @@ describe("the Skosmos adapter", () => {
     expect(r.isError).toBe(true);
     expect(r.text).toContain("Give the concept's full URI as id");
     expect(asked("data")).toEqual([]);
-    const { concept } = await asJson(c, "vocab_get_concept", { id: BIG_DATA });
+    const { concept } = await asJson(c, "vocab_get_concept", { vocab: "yso", id: BIG_DATA });
     expect([concept.id, concept.uri, concept.prefLabel]).toEqual([BIG_DATA, BIG_DATA, "big data"]);
     expect(concept.broader.map((r: { id: string }) => r.id)).toEqual([`${BASE}p27250`]);
   });
 
   it("without a base, takes any URI and lets Skosmos say whether it is one of the vocabulary's concepts", async () => {
     const c = await client([{ id: "yso", baseUrl: REST, ext: { adapter: "skosmos" } }]);
-    // Another vocabulary's concept: Skosmos answers 404 (the recording), so not found, never a concept of this one.
-    const other = await call(c, "vocab_get_concept", { id: "http://aims.fao.org/aos/agrovoc/c_12332" });
+    // Another vocabulary's concept: the stub answers 404, as FAO's installation did live for a UNESCO URI (the smoke)
+    // and UNESCO's for an AGROVOC URI (tried by hand, 2026-12-07); so not found, never a concept of this one.
+    const other = await call(c, "vocab_get_concept", { vocab: "yso", id: "http://aims.fao.org/aos/agrovoc/c_12332" });
     expect(other.isError).toBe(true);
     expect(other.text).toContain("No concept with id");
-    // A URI the answer holds only as another concept's match (untyped): not a concept of this vocabulary.
+    // A node in the answer that is not typed as a concept (an untyped reference, a concept group): not a concept here.
     const match = "http://www.yso.fi/onto/koko/p33496";
-    overrides.set("data", () => json(JSON.stringify({ graph: [{ uri: match }, { uri: BIG_DATA, type: ["skos:Concept"], exactMatch: { uri: match } }] })));
+    const group = `${BASE}p26553`;
+    overrides.set("data", () => json(JSON.stringify({ graph: [{ uri: match }, { uri: group, type: ["skos:Collection", "isothes:ConceptGroup"], prefLabel: "groups" }, { uri: BIG_DATA, type: ["skos:Concept"], exactMatch: { uri: match } }] })));
     overrides.set("broaderTransitive", () => json(JSON.stringify({ broaderTransitive: [] })));
-    expect((await call(c, "vocab_get_concept", { id: match })).text).toContain("No concept with id");
+    expect((await call(c, "vocab_get_concept", { vocab: "yso", id: match })).text).toContain("No concept with id");
+    expect((await call(c, "vocab_get_concept", { vocab: "yso", id: group })).text).toContain("No concept with id");
     // With a base, a URI outside it is still refused before any request.
     requested = [];
     const listed = await call(await client(), "vocab_get_concept", { id: "http://aims.fao.org/aos/agrovoc/c_12332" });
@@ -403,6 +406,28 @@ describe("the Skosmos adapter", () => {
       { type: "definition", value: "Suuret aineistot.", lang: "fi", sourceType: "skos:definition" },
       { type: "scopeNote", value: "Use for the phenomenon.", lang: "en", sourceType: "skos:scopeNote" }
     ]);
+  });
+
+  it("takes any URI only for a named vocabulary: without `vocab`, a URI goes by prefix and is refused, not asked", async () => {
+    const A = "https://other.example.org/rest/v1/a/";
+    const c = await client([{ id: "a", baseUrl: A, ext: { adapter: "skosmos" } }, { id: "yso", baseUrl: REST, ext: { adapter: "skosmos" } }]);
+    const r = await call(c, "vocab_get_concept", { id: BIG_DATA });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('does not belong to vocabulary "a"');
+    expect(requested.filter((u) => u.pathname.endsWith("/data"))).toEqual([]);
+    expect((await asJson(c, "vocab_get_concept", { vocab: "yso", id: BIG_DATA })).concept.prefLabel).toBe("big data");
+  });
+
+  it("refuses a short id without a base before any request about it, even when the service does not answer", async () => {
+    overrides.set("", () => new Response("", { status: 522 }));
+    const c = await client([]);
+    for (const tool of ["vocab_get_concept", "vocab_broader", "vocab_narrower", "vocab_related"] as const) {
+      requested = [];
+      const r = await call(c, tool, { vocab: REST, id: "p27202", response_format: "json" });
+      expect(r.text, tool).toContain("Give the concept's full URI as id");
+      // Only the source line's vocabulary data (read beside every tool call) may be asked; nothing about the concept.
+      expect(requested.filter((u) => !["", "vocabularyStatistics"].includes(u.pathname.slice(new URL(REST).pathname.length))), tool).toEqual([]);
+    }
   });
 
   it("reads a Skosmos REST root by its address alone, naming concepts by their whole URI", async () => {
