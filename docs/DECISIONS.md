@@ -104,7 +104,8 @@ with Andrea Borruso as the natural owner of the core, since it reduces the code 
 - **Eval runner: backlog.** `evals/skos/` holds the 16 tool-selection cases; a runner that asks a model and scores
   its tool choices would be new work, measures our tool descriptions (not TemaTres), and costs per run. Not now.
 - **`.claude/` and `review/` stay out of the repository** (Björn's decision): listed in `.git/info/exclude`, so they
-  live only in this working copy. `CLAUDE.md`, `AGENTS.md` and `docs/testing-application.md` point to them.
+  live only in this working copy. `docs/testing-application.md` points to them; `CLAUDE.md` and `AGENTS.md` did
+  until 2026-12-07 (below).
 - **Upstream candidate (backlog, Björn 2026-11-09): ondata's typecheck.** At 09e8cdc `tsc --noEmit` runs out of
   memory (also with `--max-old-space-size=8192`), so the code is never typechecked; its build (esbuild) does not
   check types. Porting found type errors that `strict` would report (optional fields read as required, fields the
@@ -1391,3 +1392,12 @@ report. Revisit only if a portal is seen sending gzip without the header.
 - **Reviewed**: mcp-reviewer, 2026-12-07: no blocker or should-fix. Fixed: the wording (3.6.1 is not affected), a
   failing `fetchDown` no longer fails `vocab_broader` when nothing needs it, the live fallback noted above, a recorded
   `fetchDown` from the same build and a mixed case.
+
+## 2026-12-07: CLAUDE.md and AGENTS.md describe the project, not the maintainer's working methods
+
+- **What**: the public `CLAUDE.md` and `AGENTS.md` keep the project description, where to read first (decisions,
+  test parity, testing application), the commit format and the build rules. The maintainer's own working methods
+  (review order, when an ok is needed, local paths and the local review material) are no longer in them; they are
+  kept locally, outside the repository.
+- **Why**: a public repository describes the project and its code; how one maintainer works with it is not part of
+  that, and pointed to material readers cannot see.
