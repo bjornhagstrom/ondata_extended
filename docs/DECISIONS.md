@@ -1529,3 +1529,15 @@ report. Revisit only if a portal is seen sending gzip without the header.
   that explain its empty top list and prefix search (now `note` in those answers); unlisted Skosmos failed only after
   requests, and not for every tool (now before any request about concepts, in all seven); KB claimed an address with
   `#` or a bare `?` it then could not read; a test that the allowlist still stops a recognized address.
+
+## 2026-12-07: Known answers from the live services for the Skosmos and KB adapters
+
+- **Why**: build rule 8 asks for a smoke file with known answers per profile; the Skosmos and KB adapters had only
+  recorded answers, and no deployment lists their vocabularies, so `smoke:vocab` (Svada's deployment) cannot reach
+  them.
+- **What**: `packages/profile-skos/tests/smoke/adapters.json` lists two vocabularies (YSO on Finto, Svenska ämnesord on
+  id.kb.se), the allowlist and 25 cases; `tests/live-adapters.test.ts` runs them through a real engine and MCP client
+  against the live services, only with `SKOS_LIVE=1` (`npm run smoke:skos-adapters`; `SKOS_LIVE_CASES=<text>` for a
+  subset), one case every 1.5 seconds, each in JSON and Markdown. No host or deployment changes. A wrong expected
+  answer was checked to fail it.
+- **Tried live**: 2026-12-07, 25/25.
