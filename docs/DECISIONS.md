@@ -1359,7 +1359,8 @@ report. Revisit only if a portal is seen sending gzip without the header.
 - **Reviewed**: mcp-reviewer, 2026-12-04: no blocker. Fixed: tests for the demo's allowed redirect hosts and its
   instructions, made-up test secrets built in code, three texts that still called the write test the only writing
   service. Recorded above: reading by address and a missing key.
-- **Tried live**: not yet; after the deploy, tematres-test tries it through a connector before anyone else gets it.
+- **Tried live**, 2026-12-05: tematres-test through a claude.ai connector: read, a dry run of one `proposeConcept`,
+  applied, accepted in the admin UI and read back. Sent to the maintainer by email on 2026-12-06.
 
 ## 2026-12-07: An HTTP error names the standard reason phrase
 
@@ -1369,3 +1370,17 @@ report. Revisit only if a portal is seen sending gzip without the header.
   a fixed table in the core), or the number alone for a status without one. `statusText` keeps the phrase as sent for
   a caller that needs it. Telemetry counts such a message (`HTTP 405 …`) as `upstream_http`, not by the words of its
   fixed phrase (`not allowed`, `timeout`).
+
+## 2026-12-07: Narrower terms from a TemaTres before 4.0 are not taken for broader ones
+
+- **Why**: before upstream 474c499 (2026-11-16, part of 4.0), `fetchDirectTerms` returned a term's narrower terms
+  labelled `BT` beside its own broader terms; 4.0 returns only its own. The adapter took every `BT` row as broader,
+  so against an older installation read live, `vocab_get_concept` and `vocab_broader` would list narrower terms as
+  broader. Found by tematres-test; not visible in our deployments at the time (each instance read live runs 4.0 or
+  is read from a snapshot), but any older installation reached by address would show it. Both kinds report
+  "TemaTres 4.0", so the version cannot tell them apart.
+- **What**: a `BT` row whose id `fetchDown` also lists is dropped. `vocab_get_concept` already fetches `fetchDown`;
+  `vocab_broader` now fetches it too, one request more. Answers from a 4.0 server are unchanged. The test uses an
+  answer recorded from an installation with the old query.
+- **Not done**: before 4.0, asking for a non-preferred term's id also returned its preferred term, as `UF`, which the
+  adapter shows as an alternative label of the non-preferred term; 4.0 returns nothing there. Not changed here.

@@ -390,6 +390,20 @@ describe("paths the recorded instance has no data for (synthetic answers)", () =
     expect((await md(await client(), "vocab_get_concept", { id: "2" })).text).not.toContain("undefined");
   });
 
+  it("does not take narrower terms for broader ones from a TemaTres before 4.0, whose fetchDirectTerms lists them as BT", async () => {
+    // Recorded 2026-12-07 from begrepp.hagstrom.nu, which runs TemaTres from before upstream 474c499: concept 36's six
+    // narrower terms come back labelled BT (tests/fixtures/tematres-pre-4.0).
+    const old = readFileSync(join(import.meta.dirname, "fixtures", "tematres-pre-4.0", "direct-36.body"), "utf8");
+    overrides.set(`${S}?task=fetchDirectTerms&arg=36&output=json`, jsonAnswer(old));
+    const { concept } = await json(await client(), "vocab_get_concept", { id: "36" });
+    expect(concept.broader).toEqual([]);
+    expect(concept.narrower.map((r: { id: string }) => r.id).sort()).toEqual(["10", "11", "15", "25", "26", "38"]);
+    const broader = await json(await client(), "vocab_broader", { id: "36" });
+    expect(broader.concepts).toEqual([]);
+    // A real broader term still counts: concept 10's broader is 36, and 36 is not among 10's narrower terms.
+    expect((await json(await client(), "vocab_broader", { id: "10" })).concepts.map((r: { id: string }) => r.id)).toEqual(["36"]);
+  });
+
   it("keeps relation types other than BT, RT and UF in ext instead of dropping them", async () => {
     overrides.set(`${S}?task=fetchDirectTerms&arg=2&output=json`, jsonAnswer(envelope("fetchDirectTerms", "2", {
       "4": { term_id: "4", lang: "sv", string: "Deltagare", isMetaTerm: "0", relation_type_id: "2", relation_type: "RT" },
