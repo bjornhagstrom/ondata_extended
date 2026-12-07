@@ -12,6 +12,7 @@ import { createInstanceRegistry } from "@ondata-extended/core";
 import type { Note, VocabularyAdapter, VocabularyInstance } from "./model.js";
 import { temaTresAdapter } from "./adapters/tematres/adapter.js";
 import { skosmosAdapter } from "./adapters/skosmos/adapter.js";
+import { kbAdapter } from "./adapters/kb/adapter.js";
 import { withSnapshot } from "./snapshot.js";
 
 export interface VocabExt {
@@ -38,7 +39,7 @@ export interface VocabExt {
   write?: { url: string; keySetting: string };
 }
 
-export const ADAPTERS: Record<string, VocabularyAdapter> = { [temaTresAdapter.id]: temaTresAdapter, [skosmosAdapter.id]: skosmosAdapter };
+export const ADAPTERS: Record<string, VocabularyAdapter> = { [temaTresAdapter.id]: temaTresAdapter, [skosmosAdapter.id]: skosmosAdapter, [kbAdapter.id]: kbAdapter };
 
 /**
  * The adapter for a base URL that is not on the deployment's list. The service cannot yet tell one backend from

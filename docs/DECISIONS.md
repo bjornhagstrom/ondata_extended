@@ -1463,3 +1463,32 @@ report. Revisit only if a portal is seen sending gzip without the header.
   preferred-label row, never a hidden label; ids outside the base and URIs with a hash or slash; tests for each
   (the cycle guard, the error statuses, the shape check, missing statistics); a relation label tagged with its own
   language; the root and statistics asked in the instance's language; the requests named in the fixtures.
+
+## 2026-12-07: A third adapter: KB's id.kb.se
+
+- **Why**: a second backend that is not a SKOS server at all tests whether the contract is general: id.kb.se (Libris
+  XL, the National Library of Sweden) publishes Svenska ämnesord and other Swedish vocabularies as linked data in KB's
+  own vocabulary (KBV), not by SKOS names, and with its own search. Svenska ämnesord is also the vocabulary most Swedish
+  users would ask about.
+- **What**: `src/adapters/kb/` reads one vocabulary: `baseUrl` is the vocabulary's own URI (e.g.
+  `https://id.kb.se/term/sao`), `ext.adapter` is `kb`; concept URIs are the base URL, a slash and the term, so no
+  further setting is needed (`ext.conceptUriBase` overrides it). A concept's id is its term, decoded ("Big data"), and
+  is written into the URI percent-encoded with parentheses too, as KB writes it. A concept is read at its own URI as
+  JSON-LD: the answer carries a card for every linked node, so broader, narrower (`@reverse.broader`) and related
+  concepts, mapped headings and their schemes come with their labels in one request. `hasVariant` becomes alternative
+  labels, KBV's notes their SKOS notes, the record's dates the concept's. The path is read upward one concept at a
+  time (first broader, at most ten, stopping at a repeat). Search uses `/find.jsonld` within the scheme: the service's
+  free text covers every field, so each word is sent as a prefix and only concepts with a matching label are kept;
+  `capped` when the service had more than the page (100 for a search, 50 for suggestions; a full description is about
+  5 kB, and KB's shorter "chips" form drops the non-preferred labels the match needs). A random concept is one at a
+  random offset in the scheme, past the cache. Read only: no change tools.
+- **Top concepts**: none listed. About half of Svenska ämnesord's 35,000 concepts have no broader one, so a list of
+  them would be the vocabulary, not a top level; the tool's description says so for these vocabularies (`texts`).
+- **Contract**: unchanged. The adapter uses what Skosmos added (`HitList.capped`, `idFromUri`) and `texts` for its
+  top-concept sentence, error hint and a line for compound, geographic and time headings (our words, by KB's type).
+- **Fixtures**: answers recorded from id.kb.se on 2026-12-07 (eight GET requests, two seconds apart, with an honest
+  user agent), each `.meta.json` naming its request and status; cycles, other kinds of heading and errors are tested
+  with synthetic answers. KB's authority records are CC0 (KB's Libris data page, read on 2026-12-07); in `NOTICE.md`.
+- **Not done**: no deployment lists a KB vocabulary yet (a host adds one and allows `id.kb.se`); a word inside a
+  label is found only from its start ("data" finds "Öppna data" and "Databaser", not "Metadata"); the path follows
+  one broader chain where a concept has several; KB's other filters (collections, kinds of heading) are not used.

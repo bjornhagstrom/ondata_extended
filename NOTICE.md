@@ -58,6 +58,15 @@ National Library of Finland, the Semantic Computing Research Group (SeCo) and th
 Source: YSO on Finto (https://finto.fi/yso/en/). The answers are unchanged; only the request details were added, in
 the separate `.meta.json` files.
 
+The test recordings in `packages/profile-skos/tests/fixtures/kb` are answers from **id.kb.se**, the linked-data
+service of the National Library of Sweden (Kungliga biblioteket, https://id.kb.se/), for **Svenska ämnesord**
+(https://id.kb.se/term/sao), recorded unchanged as test input on 2026-12-07 and not part of the built servers; each
+`.meta.json` names its request. KB makes Swedish authority records, which include these subject headings, freely
+available under Creative Commons Zero (CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/), as stated on
+https://www.kb.se/for-bibliotekssektorn/tjanster-och-verktyg/arbeta-med-libris/att-anvanda-librisdata.html (read on
+2026-12-07). The answers also hold labels from other vocabularies that the headings are mapped to (e.g. Library of
+Congress Subject Headings).
+
 ## Third-party dependencies
 
 | Package | License | Copyright |
