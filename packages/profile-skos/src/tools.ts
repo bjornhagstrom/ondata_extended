@@ -667,9 +667,12 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
       const { instance, adapter } = resolve(entries, args.vocab);
       const [all, source] = await withSource(sourceOf, ctx, instance, adapter, () => adapter.suggest(ctx, instance, args.prefix));
       const shown = all.slice(0, args.limit);
-      return respond(ctx, args.response_format, { vocab: instance.id, prefix: args.prefix, count: all.length, capped: all.length >= 50, concepts: shown, source },
+      // A full list is capped only where the backend caps its suggestions (VocabularyAdapter.maxSuggestions).
+      const cap = adapter.maxSuggestions;
+      const capped = cap !== undefined && all.length >= cap;
+      return respond(ctx, args.response_format, { vocab: instance.id, prefix: args.prefix, count: all.length, capped, concepts: shown, source },
         () => hitsMarkdown(ctx, `Suggestions for "${ctx.output.sanitizeInline(args.prefix)}"`, shown, all.length) +
-          (all.length >= 50 ? "\n\nThe service returns at most 50 suggestions; type more letters to narrow them." : ""),
+          (capped ? `\n\nThe service returns at most ${cap} suggestions; type more letters to narrow them.` : ""),
         sourceMarkdown(ctx, source));
     }
   };

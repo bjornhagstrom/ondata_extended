@@ -178,6 +178,7 @@ const TEXTS: AdapterTexts = {
 export const temaTresAdapter: VocabularyAdapter = {
   id: "tematres",
   texts: TEXTS,
+  maxSuggestions: 50,
 
   async schemeInfo(ctx, instance): Promise<SchemeInfo> {
     const a = await callTask(ctx, instance.baseUrl, "fetchVocabularyData", undefined, TTL.scheme);

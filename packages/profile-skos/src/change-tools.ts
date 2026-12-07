@@ -20,7 +20,7 @@ import type { AdapterTexts } from "./model.js";
 
 /** Without the backend's own text for a code, a plain one. */
 const refusalOf = (texts: AdapterTexts | undefined, code: string) => texts?.refusal?.(code) ?? "The vocabulary service refused the change.";
-const warningOf = (texts: AdapterTexts | undefined, code: string) => texts?.warning?.(code) ?? `the service flagged it (${code})`;
+const warningOf = (ctx: EngineContext, texts: AdapterTexts | undefined, code: string) => texts?.warning?.(code) ?? `the service flagged it (${ctx.output.sanitizeInline(code)})`;
 
 type Entries = readonly InstanceEntry<VocabExt>[];
 
@@ -196,7 +196,7 @@ function changeMarkdown(ctx: EngineContext, c: ProposedChange, texts: AdapterTex
       : `the paragraph containing "${o.sanitizeInline(s.paragraphContaining ?? "")}"`}`;
     md += `- **Note**: ${c.noteType ? o.sanitizeInline(c.noteType) : ""}${where ? ` ${where}` : ""}\n`;
   }
-  if (c.warnings?.length) md += `- **Warning**: ${c.warnings.map((w) => warningOf(texts, w)).join("; ")}\n`;
+  if (c.warnings?.length) md += `- **Warning**: ${c.warnings.map((w) => warningOf(ctx, texts, w)).join("; ")}\n`;
   const before = c.before !== undefined ? htmlToText(c.before) : undefined;
   const after = c.after !== undefined ? htmlToText(c.after) : undefined;
   if (before !== undefined) md += `\n**Before**\n\n${o.wrapUntrusted(before)}\n`;

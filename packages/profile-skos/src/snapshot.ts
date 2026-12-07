@@ -35,7 +35,7 @@ const MAX_CONCEPTS = 200_000;
  * no caller waits on it for longer than this, and a load older than this is started afresh.
  */
 let LOAD_WAIT_MS = 15_000;
-/** At most this many suggestions, as TemaTres gives (the tool reports a full list as capped). */
+/** At most this many suggestions when the live adapter names no cap of its own (VocabularyAdapter.maxSuggestions). */
 const MAX_SUGGESTIONS = 50;
 
 // TemaTres's SKOS export never writes its private notes (NP); skos:editorialNote is its editorial note (ED), which the
@@ -412,6 +412,7 @@ export function withSnapshot(live: VocabularyAdapter, url: string): VocabularyAd
   return {
     id: live.id,
     ...(live.texts ? { texts: live.texts } : {}),
+    ...(live.maxSuggestions !== undefined ? { maxSuggestions: live.maxSuggestions } : {}),
     async schemeInfo(ctx, instance) {
       const info = await live.schemeInfo(ctx, instance);
       // The live service may count alternative terms too; a loaded snapshot knows its concepts. Never loaded for this.
@@ -426,7 +427,7 @@ export function withSnapshot(live: VocabularyAdapter, url: string): VocabularyAd
     search: (ctx, instance, query) =>
       answer(ctx, instance, (s) => nonEmpty(matches(s, instance, query, false)), () => live.search(ctx, instance, query)),
     suggest: (ctx, instance, prefix) =>
-      answer(ctx, instance, (s) => nonEmpty(matches(s, instance, prefix, true).slice(0, MAX_SUGGESTIONS)), () => live.suggest(ctx, instance, prefix)),
+      answer(ctx, instance, (s) => nonEmpty(matches(s, instance, prefix, true).slice(0, live.maxSuggestions ?? MAX_SUGGESTIONS)), () => live.suggest(ctx, instance, prefix)),
     getConcept: (ctx, instance, id) =>
       answer(ctx, instance, (s) => {
         const c = find(s, id, instance);

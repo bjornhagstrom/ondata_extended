@@ -128,6 +128,8 @@ export interface VocabularyAdapter {
   readonly id: string;
   /** The backend's own sentences for the tools (AdapterTexts). */
   readonly texts?: AdapterTexts;
+  /** The most suggestions the backend returns, when it caps them; vocab_suggest then says a full list is capped. */
+  readonly maxSuggestions?: number;
   schemeInfo(ctx: EngineContext, instance: VocabularyInstance): Promise<SchemeInfo>;
   search(ctx: EngineContext, instance: VocabularyInstance, query: string): Promise<SearchHit[]>;
   suggest(ctx: EngineContext, instance: VocabularyInstance, prefix: string): Promise<SearchHit[]>;
