@@ -1522,3 +1522,42 @@ describe("the HTTP cache keeps only answers the profile can use", () => {
     }
   });
 });
+
+describe("a backend's own words come from its adapter", () => {
+  it("puts another adapter's sentences, concept lines and error hints where TemaTres has its own, and no TemaTres line on its concepts", async () => {
+    const { ADAPTERS } = await import("../src/vocabularies.js");
+    class FakeError extends Error {}
+    const concept: Concept = {
+      id: "1", uri: "https://other.example/c/1", prefLabel: "One", altLabels: [], hiddenLabels: [], notes: [], broader: [], narrower: [],
+      related: [], mappings: [], path: [], ext: { tematres: { isMetaTerm: true }, other: { grouping: true } }
+    };
+    ADAPTERS.other = {
+      id: "other",
+      texts: {
+        suggest: "Other caps its suggestions at 10.",
+        conceptLines: (c) => ((c.ext.other as { grouping?: boolean } | undefined)?.grouping ? ["- **Other grouping**: yes"] : []),
+        describeError: (e) => (e instanceof FakeError ? "→ Other's own hint." : null)
+      },
+      schemeInfo: async () => ({ uri: "https://other.example/", title: "Other", languages: ["en"], ext: {} }),
+      search: async () => { throw new FakeError("refused"); },
+      suggest: async () => [],
+      getConcept: async (_ctx, _i, id) => (id === "1" ? concept : null),
+      broader: async () => [], narrower: async () => [], related: async () => [], topConcepts: async () => []
+    };
+    try {
+      const other: InstanceEntry<VocabExt>[] = [{ id: "other", baseUrl: "https://other.example/", ext: { adapter: "other" } }];
+      const c = await client({}, other);
+      const tools = (await c.listTools()).tools;
+      // Its own sentence, and TemaTres's too: an unlisted address is still read as TemaTres.
+      expect(tools.find((t) => t.name === "vocab_suggest")!.description).toContain("Other caps its suggestions at 10. TemaTres returns at most 50");
+      const page = (await md(c, "vocab_get_concept", { id: "1" })).text;
+      expect(page).toContain("- **Other grouping**: yes");
+      expect(page).not.toContain("TemaTres meta-term");
+      const refused = await md(c, "vocab_search_concepts", { query: "data" });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("→ Other's own hint.");
+    } finally {
+      delete ADAPTERS.other;
+    }
+  });
+});

@@ -411,6 +411,7 @@ export function withSnapshot(live: VocabularyAdapter, url: string): VocabularyAd
 
   return {
     id: live.id,
+    ...(live.texts ? { texts: live.texts } : {}),
     async schemeInfo(ctx, instance) {
       const info = await live.schemeInfo(ctx, instance);
       // The live service may count alternative terms too; a loaded snapshot knows its concepts. Never loaded for this.
