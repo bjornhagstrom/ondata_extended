@@ -1611,9 +1611,12 @@ report. Revisit only if a portal is seen sending gzip without the header.
   endpoint answers 406 to `format=application/json`, so the core's `sparqlSelect` is not used), DISTINCT rows (that
   endpoint repeats a triple per named graph), and every concept query requires `skos:inScheme` the scheme. Search
   matches labels in every language anywhere (`CONTAINS` on the lower-cased label), suggestions by label start; one
-  hit per concept, exact matches first. Narrower and related concepts are read both ways (EuroVoc states narrower
-  only as the other's broader). The path comes from one property-path query (`skos:broader+`); a concept is still
-  read when that fails. A random concept is a count and an offset. Without `conceptUriBase`, ids are whole URIs
+  hit per concept, a label equal to the text first (also in the query's ORDER BY, so it is among the rows when more
+  match than the limit). Narrower and related concepts are read both ways (EuroVoc states narrower only as the
+  other's broader). The path comes from one property-path query (`(skos:broader|^skos:narrower)+`); a concept is
+  still read when that fails. Labels are kept by `langMatches` for the wanted language's base and English (so
+  `en-GB` and `pt-BR` count), and linked concepts' labels are read in batches of a hundred (a short request line); a
+  batch that fails leaves ids. A random concept is a count and an offset. Without `conceptUriBase`, ids are whole URIs
   (`acceptsAnyUri`, as for Skosmos). Only plain SKOS labels (not SKOS-XL).
 - **Safety**: a concept id from the user enters a query only as an IRI reference after a check that it is an absolute
   http(s) URI without the characters IRIREF forbids, else it is not found; text enters only as an escaped string
@@ -1621,6 +1624,16 @@ report. Revisit only if a portal is seen sending gzip without the header.
   fails without the check).
 - **Cost**: a search on EuroVoc took about 4 seconds live (every label in 24 languages); other calls under 1.5 s.
 - **Data**: the recordings are EuroVoc under the Commission's reuse policy, attributed in NOTICE.md.
-- **Smoke**: `tests/smoke/adapters.json` lists EuroVoc in Swedish, 11 cases. Tried live 2026-12-07, 11/11.
+- **Smoke**: `tests/smoke/adapters.json` lists EuroVoc in Swedish, 11 cases. Tried live 2026-12-07, 11/11, also after
+  the review fixes. The recordings were made with the first version's queries (their `.meta.json` names them); the
+  stub serves them by the kind of query, and the answers' shape is the same.
 - **Not done**: SKOS-XL labels; a text index per endpoint (`bif:contains`, `text:query`) for faster search; a SPARQL
-  vocabulary by address alone (an endpoint does not name its scheme).
+  vocabulary by address alone (an endpoint does not name its scheme); a note when a concept's or the top list's rows
+  reach their limit (10 000), which no EuroVoc answer comes near.
+- **Reviewed**: mcp-reviewer, 2026-12-07: no blocker. Fixed: a user id with `$'` or `$&` was expanded by `replaceAll`
+  after the IRI check (a malformed or different query; no injection found) -> a replacement function, tested for all
+  three relations; the language filter was an exact `IN`, so `en-GB` labels never passed -> `langMatches`; exact
+  matches first had no failing test and could fall outside 500 rows -> tested, and asked first in the query; the path
+  ignored a hierarchy stated as narrower -> both ways; row limits of 2000 -> 10 000; 300 IRIs in one GET (over 8 kB)
+  that failed the concept -> batches of 100, a failed batch leaves ids; the endpoint shown with its query string ->
+  without it; the scheme URI error named the endpoint -> its own words.

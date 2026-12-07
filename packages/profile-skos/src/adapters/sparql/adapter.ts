@@ -15,10 +15,10 @@ import type { EngineContext } from "@ondata-extended/profile-contract";
 import type { AdapterTexts, Concept, ConceptRef, HitList, Label, Mapping, Note, SchemeInfo, VocabularyAdapter, VocabularyInstance } from "../../model.js";
 import { DCT, PREFIXES, SKOS, SparqlProtocolError, TTL, iri, langLiteral, literal, select, type Row } from "./client.js";
 
-/** A SPARQL vocabulary listed without its endpoint. */
+/** A SPARQL vocabulary listed without its endpoint, or with a scheme URI that is not an http(s) IRI. */
 export class SparqlConfigError extends Error {
-  constructor(vocab: string) {
-    super(`The vocabulary "${vocab}" is read over SPARQL but has no endpoint configured.`);
+  constructor(vocab: string, what = "no endpoint configured") {
+    super(`The vocabulary "${vocab}" is read over SPARQL but has ${what}.`);
     this.name = "SparqlConfigError";
   }
 }
@@ -37,10 +37,14 @@ const MAX_ROWS = 500;
 /** Suggestions at most, and rows asked for. */
 const MAX_SUGGESTIONS = 50;
 const MAX_SUGGESTION_ROWS = 250;
-/** Labels read for linked concepts at most (one query). */
+/** Labels read for linked concepts at most, and per query. */
 const MAX_LINKED = 300;
+const LABEL_BATCH = 100;
 /** Concepts read on a path at most. */
 const MAX_PATH = 20;
+/** Rows for one concept (labels in every language, notes, relations, mappings) and for the top concepts, at most. */
+const MAX_CONCEPT_ROWS = 10_000;
+const MAX_TOP_ROWS = 10_000;
 
 const NOTE_PROPERTIES: readonly Note["type"][] = ["definition", "scopeNote", "historyNote", "editorialNote", "changeNote", "example", "note"];
 const MAPPING_PROPERTIES = ["exactMatch", "closeMatch", "broadMatch", "narrowMatch", "relatedMatch"] as const;
@@ -54,8 +58,17 @@ function endpointOf(instance: VocabularyInstance): string {
 /** The scheme as an IRI reference; a scheme URI that cannot be one is a configuration error. */
 function schemeIri(instance: VocabularyInstance): string {
   const s = iri(instance.baseUrl);
-  if (!s) throw new SparqlConfigError(instance.id);
+  if (!s) throw new SparqlConfigError(instance.id, "a concept scheme URI that is not an http(s) IRI");
   return s;
+}
+
+function shownEndpoint(endpoint: string): string {
+  try {
+    const u = new URL(endpoint);
+    return `${u.protocol}//${u.host}${u.pathname}`;
+  } catch {
+    return "";
+  }
 }
 
 const isUri = (v: string) => /^https?:\/\//i.test(v);
@@ -92,10 +105,15 @@ function pick(labels: Label[], lang: string): Label | undefined {
 const labelFrom = (b: Row[string]): Label | undefined =>
   b && b.type !== "uri" && b.type !== "bnode" ? { value: b.value, ...(b["xml:lang"] ? { lang: b["xml:lang"] } : {}) } : undefined;
 
-/** A FILTER keeping labels in the wanted language, its base language and English (fewer rows from multilingual data). */
+/**
+ * A FILTER keeping labels in the wanted language's base language and English, with any region or script (`langMatches`
+ * is SPARQL's case-insensitive range match: "en" takes "en-GB"), and labels without a language: fewer rows from
+ * multilingual data. A vocabulary with neither language gives ids where a linked concept's label would be; its list
+ * entry names its language (`defaultLang`).
+ */
 function langFilter(variable: string, lang: string): string {
-  const tags = [...new Set([lang.toLowerCase(), lang.split("-")[0].toLowerCase(), "en"])].map(langLiteral).filter(Boolean);
-  return `FILTER(LANG(${variable}) IN (${[...tags, '""'].join(", ")}))`;
+  const ranges = [...new Set([lang.split("-")[0].toLowerCase(), "en"])].map(langLiteral).filter(Boolean);
+  return `FILTER(${[...ranges.map((r) => `langMatches(LANG(${variable}), ${r})`), `LANG(${variable}) = ""`].join(" || ")})`;
 }
 
 function ref(instance: VocabularyInstance, uri: string, label: Label | undefined): ConceptRef {
@@ -108,10 +126,15 @@ async function labelsOf(ctx: EngineContext, instance: VocabularyInstance, uris: 
   const refs = [...new Set(uris)].map(iri).filter((r): r is string => r !== null).slice(0, MAX_LINKED);
   if (!refs.length) return out;
   const lang = langOf(instance);
-  const rows = await select(ctx, endpointOf(instance), `${PREFIXES}SELECT DISTINCT ?r ?l WHERE {
-  VALUES ?r { ${refs.join(" ")} }
+  // In batches, so a request line stays short (a GET of 300 IRIs would pass 8 kB); a batch that fails leaves its
+  // concepts with their ids as labels rather than failing the concept.
+  const batches: string[][] = [];
+  for (let i = 0; i < refs.length; i += LABEL_BATCH) batches.push(refs.slice(i, i + LABEL_BATCH));
+  const answers = await Promise.all(batches.map((b) => select(ctx, endpointOf(instance), `${PREFIXES}SELECT DISTINCT ?r ?l WHERE {
+  VALUES ?r { ${b.join(" ")} }
   ?r skos:prefLabel ?l . ${langFilter("?l", lang)}
-}`);
+}`).catch(() => [] as Row[])));
+  const rows = answers.flat();
   const all = new Map<string, Label[]>();
   for (const r of rows) {
     const l = labelFrom(r.l);
@@ -162,8 +185,11 @@ function hitsFrom(instance: VocabularyInstance, rows: Row[], text: string, maxRo
   return hits;
 }
 
-/** Label rows of the scheme's concepts whose label passes `test` (a FILTER on `?lc`, the lower-cased label). */
-function labelQuery(instance: VocabularyInstance, test: string, limit: number): string {
+/**
+ * Label rows of the scheme's concepts whose label passes `test` (a FILTER on `?lc`, the lower-cased label), a label
+ * equal to the text first, so an exact match is in the rows even when more than the limit match.
+ */
+function labelQuery(instance: VocabularyInstance, test: string, text: string, limit: number): string {
   return `${PREFIXES}SELECT DISTINCT ?c ?p ?l ?pl WHERE {
   ?c skos:inScheme ${schemeIri(instance)} .
   VALUES ?p { skos:prefLabel skos:altLabel skos:hiddenLabel }
@@ -172,6 +198,7 @@ function labelQuery(instance: VocabularyInstance, test: string, limit: number): 
   FILTER(${test})
   OPTIONAL { ?c skos:prefLabel ?pl . ${langFilter("?pl", langOf(instance))} }
 }
+ORDER BY DESC(LCASE(STR(?l)) = ${literal(text)})
 LIMIT ${limit}`;
 }
 
@@ -207,7 +234,7 @@ async function relatedOf(ctx: EngineContext, instance: VocabularyInstance, id: s
   const rows = await select(ctx, endpointOf(instance), `${PREFIXES}SELECT DISTINCT ?r ?l WHERE {
   ${s} skos:inScheme ${schemeIri(instance)} .
   OPTIONAL {
-    ${RELATIONS[kind].replaceAll("?s", s)}
+    ${RELATIONS[kind].replaceAll("?s", () => s)}
     FILTER(isIRI(?r))
     OPTIONAL { ?r skos:prefLabel ?l . ${langFilter("?l", lang)} }
   }
@@ -267,21 +294,22 @@ LIMIT 500`, TTL.vocabulary),
       ...optional("publisher", text(`${DCT}publisher`) ?? value(`${DCT}publisher`)),
       ...optional("rights", value(`${DCT}license`) ?? text(`${DCT}rights`)),
       software: "SPARQL endpoint",
-      ext: { sparql: { endpoint: endpointOf(instance) } }
+      // Without a query string or credentials, in case a deployment's endpoint carries a key there.
+      ext: { sparql: { endpoint: shownEndpoint(endpointOf(instance)) } }
     };
   },
 
   async search(ctx, instance, query) {
     const text = searchText(query);
     if (!text) return [];
-    const rows = await select(ctx, endpointOf(instance), labelQuery(instance, `CONTAINS(?lc, ${literal(text)})`, MAX_ROWS));
+    const rows = await select(ctx, endpointOf(instance), labelQuery(instance, `CONTAINS(?lc, ${literal(text)})`, text, MAX_ROWS));
     return hitsFrom(instance, rows, text, MAX_ROWS, MAX_HITS);
   },
 
   async suggest(ctx, instance, prefix) {
     const text = searchText(prefix);
     if (!text) return [];
-    const rows = await select(ctx, endpointOf(instance), labelQuery(instance, `STRSTARTS(?lc, ${literal(text)}) && ?p != skos:hiddenLabel`, MAX_SUGGESTION_ROWS));
+    const rows = await select(ctx, endpointOf(instance), labelQuery(instance, `STRSTARTS(?lc, ${literal(text)}) && ?p != skos:hiddenLabel`, text, MAX_SUGGESTION_ROWS));
     return hitsFrom(instance, rows, text, MAX_SUGGESTION_ROWS, MAX_SUGGESTIONS);
   },
 
@@ -302,12 +330,13 @@ LIMIT 500`, TTL.vocabulary),
   UNION { ?o skos:related ${s} . BIND(skos:related AS ?p) }
   UNION { ?o skos:narrower ${s} . BIND(skos:broader AS ?p) }
 }
-LIMIT 2000`),
+LIMIT ${MAX_CONCEPT_ROWS}`),
       // Each ancestor with its own broader ones, within the scheme (polyhierarchy: one path, the first).
+      // A hierarchy stated as broader, as narrower, or both.
       select(ctx, endpoint, `${PREFIXES}SELECT DISTINCT ?a ?b WHERE {
-  ${s} skos:broader+ ?a .
+  ${s} (skos:broader|^skos:narrower)+ ?a .
   ?a skos:inScheme ${scheme} .
-  OPTIONAL { ?a skos:broader ?b . ?b skos:inScheme ${scheme} }
+  OPTIONAL { ?a (skos:broader|^skos:narrower) ?b . ?b skos:inScheme ${scheme} }
 }
 LIMIT 500`).catch(() => [] as Row[])
     ]);
@@ -375,7 +404,7 @@ LIMIT 500`).catch(() => [] as Row[])
   FILTER(isIRI(?c))
   OPTIONAL { ?c skos:prefLabel ?l . ${langFilter("?l", lang)} }
 }
-LIMIT 2000`, TTL.vocabulary);
+LIMIT ${MAX_TOP_ROWS}`, TTL.vocabulary);
     const labels = new Map<string, Label[]>();
     for (const r of rows) {
       if (!r.c) continue;

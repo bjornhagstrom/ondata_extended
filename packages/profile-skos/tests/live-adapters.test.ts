@@ -1,5 +1,5 @@
 /**
- * Known answers from the live services for the Skosmos and KB adapters (tests/smoke/adapters.json): a real engine with
+ * Known answers from the live services for the Skosmos, KB and SPARQL adapters (tests/smoke/adapters.json): a real engine with
  * the cases' allowlist, a real MCP client in memory, the real network. Runs only with SKOS_LIVE=1
  * (`npm run smoke:skos-adapters`), paced: SKOS_LIVE_PAUSE_MS (default 1500 ms) between cases, and at least 500 ms
  * between the start of two requests to one service within a case (the core's host policy), so a service sees two
@@ -69,7 +69,7 @@ function problem(c: Case, text: string, isError: boolean): string | null {
   return null;
 }
 
-describe.skipIf(!LIVE)("the Skosmos and KB adapters against the live services", () => {
+describe.skipIf(!LIVE)("the Skosmos, KB and SPARQL adapters against the live services", () => {
   it("gives the known answer for every case in JSON, and a Markdown answer that is not an error", async () => {
     const engine = createEngine({ configPrefixes: ["VOCAB"], configSource: { VOCAB_ALLOWED_DOMAINS: smoke.allowedDomains }, cacheOrigin: "https://t.internal" });
     const hostPolicies = Object.fromEntries(smoke.allowedDomains.split(",").map((h) => [h.trim(), { minIntervalMs: MIN_INTERVAL_MS }]));

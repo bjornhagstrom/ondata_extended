@@ -43,7 +43,7 @@ function kindOf(query: string): string {
   if (query.includes("OFFSET")) return "random";
   if (query.includes("topConceptOf")) return "top";
   if (query.includes("?c ?p ?l ?pl")) return query.includes("CONTAINS(") ? "search" : "suggest";
-  if (query.includes("skos:broader+")) return "path";
+  if (query.includes("(skos:broader|^skos:narrower)+")) return "path";
   if (query.includes("VALUES ?r")) return "labels";
   if (query.includes("SELECT DISTINCT ?p ?o")) return conceptIn(query) ? "concept" : "scheme";
   if (query.includes("SELECT DISTINCT ?r ?l")) return /\{ <[^>]+> skos:(broader|narrower|related) \?r \}/.exec(query)?.[1] ?? "relation";
@@ -159,7 +159,7 @@ describe("the SPARQL adapter", () => {
     const sv = await asJson(await client([entry({ defaultLang: "sv" })]), "vocab_suggest", { prefix: "stordat" });
     expect(sv.concepts[0]).toMatchObject({ prefLabel: "stordata", lang: "sv" });
     expect(sv.concepts[0].matchedLabel).toBeUndefined();
-    expect(queries("suggest")[0]).toContain('FILTER(LANG(?pl) IN ("sv", "en", ""))');
+    expect(queries("suggest")[0]).toContain('FILTER(langMatches(LANG(?pl), "sv") || langMatches(LANG(?pl), "en") || LANG(?pl) = "")');
   });
 
   it("reads one concept: labels, notes, relations both ways with labels, mappings, dates and its path", async () => {
@@ -204,7 +204,7 @@ describe("the SPARQL adapter", () => {
     expect(ids(narrower)).toContain("c_bf1e2c81");
     expect(queries("narrower")[0]).toContain(`{ ?r skos:broader <${BASE}4488> }`);
     expect(ids((await asJson(c, "vocab_related", { id: "c_bf1e2c81" })).concepts).sort()).toEqual(["2629", "c_6f7bbe63", "c_c586f36c"]);
-    // 551 in the recording; the core's output limit may cut the JSON answer, never the adapter.
+    // 551 in the recording; the core's output limit may cut the JSON answer.
     const top = (await asJson(c, "vocab_top_concepts", {})).concepts;
     expect(top.length).toBeGreaterThan(500);
     expect(top).toContainEqual({ id: "4157", uri: `${BASE}4157`, prefLabel: "parliamentary seat", lang: "en" });
@@ -228,6 +228,69 @@ describe("the SPARQL adapter", () => {
     expect(queries("count")).toHaveLength(1);
   });
 
+  it("puts an id with `$` into a relation query as it is (no replacement patterns)", async () => {
+    const c = await client();
+    for (const [tool, kind] of [["vocab_broader", "broader"], ["vocab_narrower", "narrower"], ["vocab_related", "related"]] as const) {
+      for (const id of ["$'", "a$&b", "$$x"]) {
+        requested = [];
+        await call(c, tool, { id });
+        const q = queries(kind)[0];
+        expect(q, `${tool} ${id}`).toContain(`{ <${BASE}${id}> skos:${kind} ?r }`);
+        expect(q.split(`<${BASE}${id}>`).length - 1, `${tool} ${id}`).toBe(3);
+      }
+    }
+  });
+
+  it("keeps labels with a region or script in the language filter, and asks for an exact label first", async () => {
+    await call(await client([entry({ defaultLang: "pt-BR" })]), "vocab_search_concepts", { query: "Dados" });
+    const q = queries("search")[0];
+    expect(q).toContain('langMatches(LANG(?pl), "pt") || langMatches(LANG(?pl), "en")');
+    expect(q).toMatch(/ORDER BY DESC\(LCASE\(STR\(\?l\)\) = "dados"\)\s*LIMIT 500/);
+  });
+
+  it("puts a concept whose label is the text before one that only contains it, whatever the row order", async () => {
+    const SKOSNS = "http://www.w3.org/2004/02/skos/core#";
+    overrides.set("search", () => results(["c", "p", "l"], [
+      { c: { type: "uri", value: `${BASE}c1` }, p: { type: "uri", value: `${SKOSNS}prefLabel` }, l: { type: "literal", value: "data processing", "xml:lang": "en" } },
+      // Every row is a matching label; the preferred label to show comes as ?pl.
+      { c: { type: "uri", value: `${BASE}c2` }, p: { type: "uri", value: `${SKOSNS}altLabel` }, l: { type: "literal", value: "Data", "xml:lang": "en" }, pl: { type: "literal", value: "information", "xml:lang": "en" } }
+    ]));
+    const hits = await asJson(await client(), "vocab_search_concepts", { query: "data" });
+    expect(hits.concepts.map((h: { id: string; matchedLabel?: string }) => [h.id, h.matchedLabel])).toEqual([["c2", "Data"], ["c1", undefined]]);
+  });
+
+  it("reads the path through narrower too, and a concept whose linked labels cannot be read with ids as labels", async () => {
+    const SKOSNS = "http://www.w3.org/2004/02/skos/core#";
+    const row = (p: string, o: Record<string, string>) => ({ p: { type: "uri", value: `${SKOSNS}${p}` }, o });
+    overrides.set("concept", () => results(["p", "o"], [
+      row("inScheme", { type: "uri", value: SCHEME }), row("prefLabel", { type: "literal", value: "child", "xml:lang": "en" }),
+      row("broader", { type: "uri", value: `${BASE}top` })
+    ]));
+    overrides.set("path", () => results(["a", "b"], [{ a: { type: "uri", value: `${BASE}top` } }]));
+    overrides.set("labels", () => new Response("", { status: 414 }));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "child" });
+    expect(ids(concept.path)).toEqual(["top", "child"]);
+    expect(concept.broader).toEqual([{ id: "top", uri: `${BASE}top`, prefLabel: "top" }]);
+    expect(queries("path")[0]).toContain("(skos:broader|^skos:narrower)+");
+  });
+
+  it("asks labels of many linked concepts in batches of a hundred", async () => {
+    const SKOSNS = "http://www.w3.org/2004/02/skos/core#";
+    overrides.set("concept", () => results(["p", "o"], [
+      { p: { type: "uri", value: `${SKOSNS}inScheme` }, o: { type: "uri", value: SCHEME } },
+      ...Array.from({ length: 250 }, (_, i) => ({ p: { type: "uri", value: `${SKOSNS}related` }, o: { type: "uri", value: `${BASE}r${i}` } }))
+    ]));
+    overrides.set("path", () => results(["a", "b"], []));
+    overrides.set("labels", () => results(["r", "l"], []));
+    await asJson(await client(), "vocab_get_concept", { id: "hub" });
+    expect(queries("labels").map((q) => (q.match(/<http:\/\/eurovoc\.europa\.eu\//g) ?? []).length)).toEqual([100, 100, 50]);
+  });
+
+  it("shows the endpoint without a query string", async () => {
+    const { scheme } = await asJson(await client([entry({ endpoint: `${ENDPOINT}?key=secret` })]), "vocab_scheme_info", {});
+    expect(scheme.ext.sparql.endpoint).toBe(ENDPOINT);
+  });
+
   it("never lets an id or a text out of its place in the query", async () => {
     const c = await client();
     for (const id of ["x> } ; DROP ALL ; <y", "a b", 'q"r', "{x}", "x\\y"]) {
@@ -242,8 +305,8 @@ describe("the SPARQL adapter", () => {
 
   it("puts only a well-formed language tag into a filter", async () => {
     await call(await client([entry({ defaultLang: 'en") } DROP ALL { ("' })]), "vocab_suggest", { prefix: "data" });
-    expect(queries("suggest")[0]).toContain('FILTER(LANG(?pl) IN ("en", ""))');
-    expect(queries("suggest")[0]).not.toContain("DROP");
+    expect(queries("suggest")[0]).toContain('FILTER(langMatches(LANG(?pl), "en") || LANG(?pl) = "")');
+    expect(queries("suggest")[0].toLowerCase()).not.toContain("drop all");
   });
 
   it("without a concept URI base names concepts by their whole URI, and refuses a short id before any request", async () => {
