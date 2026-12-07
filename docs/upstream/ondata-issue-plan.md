@@ -1,6 +1,6 @@
 # Plan: the proposal issue to ondata
 
-Status: draft. Nothing is posted without Björn's explicit ok (CLAUDE.md). The issue text is
+Status: draft. Nothing is posted without Björn's explicit ok. The issue text is
 `docs/upstream/ondata-issue-draft.md`.
 
 ## Purpose
@@ -32,7 +32,7 @@ Mention italianparliament-mcp inside it and offer to open a pointer issue there 
    and headers are complete, `review/seeds/` is never published.
 2. **The test deployment stays up** while the issue is open (`ondata-extended-ckan` on workers.dev), or the
    live-comparison claim is reworded as a dated observation.
-3. **mcp-reviewer** reviews the issue text and the published repo state (CLAUDE.md: before anything leaves the
+3. **mcp-reviewer** reviews the issue text and the published repo state (before anything leaves the
    machine). Fix, then Björn's ok.
 4. **Numbers refreshed on the day**: test counts, parity case counts, ondata's current version (0.4.139 when drafted),
    live comparison rerun (`node scripts/compare-live-ckan.mjs`), smoke against the deployment

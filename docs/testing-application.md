@@ -57,15 +57,15 @@ Related files: `review/CHECKLIST.md` (what a review looks at), `review/REVIEWS.m
     today: one builds packages, one sets up review). Rule: one session per area at a time; the reviewer never
     changes code; a review is done on a commit in its own worktree, never in a directory another session works in.
 12. **Where are the agent instructions?** `CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex and others) at the
-    repository root; both point to the best-practice directory, this file, `review/CHECKLIST.md` and
-    `docs/DECISIONS.md`.
+    repository root; both point to this file, `docs/DECISIONS.md` and `docs/test-parity.md`. The maintainer's own
+    working methods are kept in local files outside the repository (since 2026-12-07, `docs/DECISIONS.md`).
 
 ## Checklist 06, status
 
 Core (day 1):
 
 - [x] Questions in 00 answered (this file), 2026-11-09.
-- [x] Pointer in `CLAUDE.md` and `AGENTS.md`, 2026-11-09.
+- [x] Pointer in `CLAUDE.md` and `AGENTS.md`, 2026-11-09 (to this file since 2026-12-07).
 - [x] Definition of done (question 3 above).
 - [x] Fast run: `npm run check` (typecheck, boundaries, Workers bundle check, tests).
 - [ ] Full run with a summary of what is red: **open** (live smoke, parity check, coverage).
