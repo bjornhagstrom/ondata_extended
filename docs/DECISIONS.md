@@ -1598,3 +1598,29 @@ report. Revisit only if a portal is seen sending gzip without the header.
   DECISIONS).
 - **Smoke**: a case can set `"unlisted": true` to go to a second server with an empty list (same engine, so the same
   pacing); five such cases read the UNESCO Thesaurus and AGROVOC by address alone. Tried live 2026-12-07, 44/44.
+
+## 2026-12-07: A fourth adapter: SKOS over SPARQL, EuroVoc first
+
+- **Why**: many public vocabularies have no Skosmos or service of their own but sit behind a SPARQL endpoint; one
+  adapter that reads plain SKOS over SPARQL reaches them with a line in a deployment's list, no code per service. A
+  pre-study (local) compared this with reading concepts at their URIs (linked data), where search is not standard.
+- **What**: `packages/profile-skos/src/adapters/sparql`. `baseUrl` is the concept scheme's URI, which names the
+  vocabulary and is never requested; the new `ext.endpoint` is the SPARQL endpoint (its host allowed like any other),
+  so several schemes on one endpoint are several entries. Queries are written by the adapter (the user never writes
+  SPARQL): GET with `Accept: application/sparql-results+json` and no `format` parameter (the Publications Office's
+  endpoint answers 406 to `format=application/json`, so the core's `sparqlSelect` is not used), DISTINCT rows (that
+  endpoint repeats a triple per named graph), and every concept query requires `skos:inScheme` the scheme. Search
+  matches labels in every language anywhere (`CONTAINS` on the lower-cased label), suggestions by label start; one
+  hit per concept, exact matches first. Narrower and related concepts are read both ways (EuroVoc states narrower
+  only as the other's broader). The path comes from one property-path query (`skos:broader+`); a concept is still
+  read when that fails. A random concept is a count and an offset. Without `conceptUriBase`, ids are whole URIs
+  (`acceptsAnyUri`, as for Skosmos). Only plain SKOS labels (not SKOS-XL).
+- **Safety**: a concept id from the user enters a query only as an IRI reference after a check that it is an absolute
+  http(s) URI without the characters IRIREF forbids, else it is not found; text enters only as an escaped string
+  literal (the core's `sparqlStringLiteral`); a language tag only when well formed. A test checks each (the IRI test
+  fails without the check).
+- **Cost**: a search on EuroVoc took about 4 seconds live (every label in 24 languages); other calls under 1.5 s.
+- **Data**: the recordings are EuroVoc under the Commission's reuse policy, attributed in NOTICE.md.
+- **Smoke**: `tests/smoke/adapters.json` lists EuroVoc in Swedish, 11 cases. Tried live 2026-12-07, 11/11.
+- **Not done**: SKOS-XL labels; a text index per endpoint (`bif:contains`, `text:query`) for faster search; a SPARQL
+  vocabulary by address alone (an endpoint does not name its scheme).

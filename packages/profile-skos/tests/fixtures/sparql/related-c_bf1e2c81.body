@@ -1,0 +1,6 @@
+
+{ "head": { "link": [], "vars": ["r", "l"] },
+  "results": { "distinct": false, "ordered": true, "bindings": [
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/2629" }	, "l": { "type": "literal", "xml:lang": "en", "value": "decision-making" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/c_6f7bbe63" }	, "l": { "type": "literal", "xml:lang": "en", "value": "digital single market" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/c_c586f36c" }	, "l": { "type": "literal", "xml:lang": "en", "value": "digital economy taxation" }} ] } }

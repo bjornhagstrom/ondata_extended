@@ -1,0 +1,3 @@
+
+{ "head": { "link": [], "vars": ["a", "b"] },
+  "results": { "distinct": false, "ordered": true, "bindings": [ ] } }

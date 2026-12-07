@@ -1,0 +1,9 @@
+
+{ "head": { "link": [], "vars": ["r", "l"] },
+  "results": { "distinct": false, "ordered": true, "bindings": [
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/11" }	, "l": { "type": "literal", "xml:lang": "en", "value": "international trade" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/524" }	, "l": { "type": "literal", "xml:lang": "en", "value": "commercial law" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/6130" }	, "l": { "type": "literal", "xml:lang": "en", "value": "Dispute Settlement Body" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/6173" }	, "l": { "type": "literal", "xml:lang": "en", "value": "trade dispute" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/6617" }	, "l": { "type": "literal", "xml:lang": "en", "value": "arbitration" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/6367" }	, "l": { "type": "literal", "xml:lang": "en", "value": "international commercial arbitration" }} ] } }
