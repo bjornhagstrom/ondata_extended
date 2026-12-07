@@ -1402,5 +1402,6 @@ report. Revisit only if a portal is seen sending gzip without the header.
 - **Why**: a public repository describes the project and its code; how one maintainer works with it is not part of
   that, and pointed to material readers cannot see.
 - **Also `docs/testing-application.md`** (2026-12-07, a second change): it now says how the project tests (done for
-  a change, the rules the tests guard, identification, live checks, status, flaky cases) and no longer follows the
-  maintainer's question list, ok rules or local review material.
+  a change, the hard rules, identification, live checks, status before a release, flaky cases) and no longer
+  follows the maintainer's question list, ok rules or local review material; those parts, and the open reviewer
+  work, are kept locally.

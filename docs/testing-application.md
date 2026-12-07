@@ -7,8 +7,9 @@ still open. The test rule, the ondata baseline, the ported tests and the deviati
 ## Kinds of code
 
 - *This repository*: a derivative of ondata/ckan-mcp-server (MIT) with a backend-agnostic core and profiles.
-- *Upstream contributions*: anything sent to ondata (issues, PRs, security reports, for example the private-host
-  finding D1 in `docs/test-parity.md`). Those follow ondata's `CONTRIBUTING.md`: small, single-purpose, wanted,
+- *Upstream contributions*: anything sent to ondata, TemaTres or another project (issues, PRs, comments, security
+  reports, for example the private-host finding D1 in `docs/test-parity.md`); each follows its recipient's norms.
+  Those to ondata follow ondata's `CONTRIBUTING.md`: small, single-purpose, wanted,
   English, `type: description`, AI assistance disclosed, claims reproducible. ondata accepts small, single-purpose,
   disclosed, wanted PRs (issue or OpenSpec first for architecture), no unrelated diffs, no `portals.json` changes
   outside portal issues, no large generated refactors. Before each one: the same check before and after on the base,
@@ -20,9 +21,9 @@ still open. The test rule, the ondata baseline, the ported tests and the deviati
 - The test rule in `docs/test-parity.md` met: no weakened expectation without a deviation entry, baseline not
   undercut.
 - For a CKAN-profile change, also the black-box parity check against ondata at `09e8cdc` (`docs/test-parity.md`).
-- A change is reviewed before it is merged, and its review notes which commit was reviewed.
+- A change is reviewed before it is merged, and the review's findings are handled.
 
-## Hard rules the tests guard
+## Hard rules
 
 English everywhere; GUI text via `en`/`sv` language files; AI assistance disclosed (commit trailer, PR text); the
 build rules in `CLAUDE.md` (core names no backend, profiles never import each other, profiles own model-facing text,
@@ -33,16 +34,20 @@ compatibility); the test rule in `docs/test-parity.md`; MIT and attribution to t
 ## Identifying what was tested
 
 Branch + commit + base (`git rev-parse`) in every review and test report; for the CKAN parity check, also ondata
-commit `09e8cdc`. **Open:** a version number visible in `/health` and the landing page.
+commit `09e8cdc`. The vocabulary host shows its version in `/health` and on its landing page; **open** for the
+hosts that lack it, such as host-parliament (`docs/parliament-port.md`).
 
 ## Environment and live checks
 
 Development is local; the test Workers run on Cloudflare. Ports used by `wrangler dev` and the local Node HTTP host
 are not fixed (**open**). The live smoke target for SKOS, begrepp.hagstrom.nu, is the maintainer's own instance and
 read-only; live CKAN portals are third parties, so live smoke runs nightly and before release only, never in a loop
-(`docs/DECISIONS.md`). No browser testing now: there is no web UI beyond a landing page.
+(`docs/DECISIONS.md`). No browser tests yet, although the vocabulary host's landing page has language files (en/sv)
+and the private services have login pages (Status, below).
 
 ## Status
+
+Day to day:
 
 - [x] Definition of done (above).
 - [x] Fast run: `npm run check`.
@@ -51,10 +56,14 @@ read-only; live CKAN portals are third parties, so live smoke runs nightly and b
 - [ ] Full run with a summary of what is red: **open** (live smoke, parity check, coverage).
 - [ ] Shared test helper and output format: **open**; Vitest output is the format for now.
 - [ ] Pinned dependencies and a test that fails on `latest`: **open** (`package-lock.json` exists; no test yet).
-- [ ] Reset script for test data: not applicable now (no stateful test data); decide when a hosted variant exists.
+- [ ] Reset script for test data: **open**; the write test and demo services now hold writable test vocabularies.
+
+Before the first release (the repository is public for review since 2026-11-10; no release yet):
+
 - [ ] Mutation trial on the security rules (each SSRF guard, cap and sanitizer can be made to fail a test): **open**.
 - [ ] Leak check of the hosted surface (landing page, `/health`, errors, telemetry): **open**.
 - [ ] Load and endurance on the public read paths, locally: **open**.
+- [ ] Browser tests (scripted and AI-driven) of the landing page and the login pages, both languages: **open**.
 
 ## Test inventory and baseline
 
@@ -78,5 +87,5 @@ Add each with cause and fix.
 
 ## Open questions
 
-- Version number in `/health` and the landing page.
+- Version number in `/health` and on the landing page for the hosts that lack it.
 - Fixed local ports for `wrangler dev` and the Node HTTP host.
