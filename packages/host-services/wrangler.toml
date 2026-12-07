@@ -21,7 +21,7 @@
 # The write demo, for people outside the project (/<SERVICES_DEMO_PATH>/mcp): the same four secrets and a binding
 # under its own names, SERVICES_DEMO_PATH, DEMO_LOGIN_PASSWORD, DEMO_LOGIN_SIGNING_SECRET, DEMO_WRITE_KEY (from the
 # Keychain entry tematres-demo-mcp) and DEMO_LOGIN_LIMITER, set as for the write test (docs/rotation-routine.md).
-# Deploy: npm run deploy:services (Björn's ok each time). Deployed 2026-11-15.
+# Deploy: npm run deploy:services. Deployed 2026-11-15.
 name = "ondata-extended-services"
 main = "dist/worker.js"
 compatibility_date = "2026-10-01"

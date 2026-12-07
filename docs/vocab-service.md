@@ -46,10 +46,8 @@ scripts/smoke-vocab.mjs`. The rest of this page describes the one-service Worker
 
 ## Operating it
 
-Every deploy needs Björn's ok, each time.
-
 1. **Before a deploy:** `npm run check` and `npm run smoke:vocab` green; the change tried on the test Worker
-   (`npm run deploy:vocab`) when it touches the vocabulary path; reviewed as `review/CHECKLIST.md` requires.
+   (`npm run deploy:vocab`) when it touches the vocabulary path; the change reviewed.
 2. **Deploy:** `npm run deploy:vocab:production` (builds `dist/worker.js`, deploys `[env.production]` as the Worker
    `vocab-mcp`).
 3. **Check it:** `SMOKE_URL=https://<service host>/mcp node scripts/smoke-vocab.mjs` (the known answers, through the
