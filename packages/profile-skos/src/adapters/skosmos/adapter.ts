@@ -130,11 +130,13 @@ const folded = (v: string) => v.replace(/[*?]/g, "").replace(/\s+/g, " ").trim()
  * Some installations find nothing for a phrase with a wildcard (`*library automation*` on a Lucene text index), though
  * they find each word. So a phrase of several words that found nothing is asked once more by its longest word, and the
  * rows are kept whose label holds the phrase (`search`) or starts with it (`suggest`). One request more, only when the
- * first found nothing.
+ * first found nothing. When the second keeps nothing either, the first answer stands: nothing found, and not "there may
+ * be more", which only the second request's own limit would suggest.
  */
 async function byLongestWord(ctx: EngineContext, instance: VocabularyInstance, text: string, labellang: string | undefined, mode: "search" | "suggest"): Promise<HitList | null> {
   const phrase = folded(text);
-  const words = phrase.split(" ").filter(Boolean);
+  // Words as a text index splits them: at anything but a letter or a digit ("computer-aided" is two).
+  const words = phrase.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   if (words.length < 2) return null;
   const longest = words.reduce((a, b) => (b.length > a.length ? b : a));
   const query = mode === "suggest" && longest === words[0] ? `${longest}*` : `*${longest}*`;
@@ -143,7 +145,8 @@ async function byLongestWord(ctx: EngineContext, instance: VocabularyInstance, t
   // Without `unique`: one row per matching label, since the label that holds the phrase may not be the one a unique
   // row shows.
   const answer = await callRest(ctx, instance.baseUrl, "search", { query, labellang, maxhits: String(MAX_HITS) });
-  return hitsFrom(instance, answer, MAX_HITS, keep);
+  const hits = hitsFrom(instance, answer, MAX_HITS, keep);
+  return hits.length ? hits : null;
 }
 
 /** Text from a typed or plain literal (`dct:created` is `{ type, value }`). */

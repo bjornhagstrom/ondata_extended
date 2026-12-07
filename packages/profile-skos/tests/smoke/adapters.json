@@ -45,7 +45,7 @@
     { "name": "unesco unknown concept", "tool": "vocab_get_concept", "args": { "vocab": "unesco", "id": "concept999999" }, "expect": { "isError": true, "textContains": "No concept with id" } },
 
     { "name": "agrovoc scheme info", "tool": "vocab_scheme_info", "args": { "vocab": "agrovoc" }, "expect": { "jsonPath": "scheme.title", "equals": "AGROVOC Multilingual Thesaurus" } },
-    { "name": "agrovoc search in a vocabulary of 42 languages", "tool": "vocab_search_concepts", "args": { "vocab": "agrovoc", "query": "corn" }, "expect": { "jsonPath": "concepts", "containsId": "c_12332" } },
+    { "name": "agrovoc search in a vocabulary of 42 languages", "tool": "vocab_search_concepts", "args": { "vocab": "agrovoc", "query": "corn", "limit": 200 }, "expect": { "jsonPath": "concepts", "containsId": "c_12332" } },
     { "name": "agrovoc suggest", "tool": "vocab_suggest", "args": { "vocab": "agrovoc", "prefix": "big dat" }, "expect": { "jsonPath": "concepts", "firstId": "c_7c4a6cf2" } },
     { "name": "agrovoc concept by URI", "tool": "vocab_get_concept", "args": { "id": "http://aims.fao.org/aos/agrovoc/c_12332" }, "expect": { "jsonPath": "concept.broader", "containsId": "c_1474" } },
     { "name": "agrovoc narrower", "tool": "vocab_narrower", "args": { "vocab": "agrovoc", "id": "c_12332" }, "expect": { "jsonPath": "concepts", "containsId": "c_7552" } },

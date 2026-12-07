@@ -102,5 +102,5 @@ describe.skipIf(!LIVE)("the Skosmos and KB adapters against the live services", 
       if (p) failures.push(`${c.name}: ${p}`);
     }
     expect(failures).toEqual([]);
-  }, 300_000);
+  }, 600_000);
 });

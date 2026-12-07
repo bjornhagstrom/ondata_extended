@@ -1,6 +1,6 @@
 /**
  * The Skosmos adapter end to end: real engine, real MCP client (in memory), and the network replaced by answers
- * recorded from Finto's REST API for YSO on 2026-12-07 (tests/fixtures/skosmos). Every request still passes the core's
+ * recorded from Finto's REST API for YSO on 2026-12-07 (tests/fixtures/skosmos; search answers with and without `unique`). Every request still passes the core's
  * guards; only `fetch` and DNS are stubbed. The stub serves a recording by endpoint and concept, and records each URL
  * so the tests can check what was asked.
  */
@@ -36,7 +36,8 @@ function answer(url: URL): Response {
   switch (endpoint) {
     case "": return json(fixture("vocab"));
     case "vocabularyStatistics": return json(fixture("statistics"));
-    case "search": return json(fixture(url.searchParams.get("query")!.startsWith("*") ? "search" : "suggest-dat"));
+    // Recorded with and without `unique` (one row per concept, or one per matching label).
+    case "search": return json(fixture(`${url.searchParams.get("query")!.startsWith("*") ? "search" : "suggest-dat"}${url.searchParams.get("unique") === "true" ? "-unique" : ""}`));
     case "data": return json(fixture("data-p27202"));
     case "broader": case "narrower": case "related": case "broaderTransitive": return json(fixture(`${endpoint}-p27202`));
     case "topConcepts": return json(fixture("topConcepts"));
@@ -133,6 +134,8 @@ describe("the Skosmos adapter", () => {
   });
 
   it("searches labels in every language, once per concept, without collections, and says when the list was cut", async () => {
+    // An installation that ignores `unique`: a row per matching label (Finto's answer without it).
+    overrides.set("search", () => json(fixture("search")));
     const c = await client();
     const hits = await asJson(c, "vocab_search_concepts", { query: "data", limit: 200 });
     const ids: string[] = hits.concepts.map((h: { id: string }) => h.id);
@@ -156,9 +159,27 @@ describe("the Skosmos adapter", () => {
     expect(raw.length).toBeGreaterThan(ids.length);
   });
 
-  /** A search answer of these rows (uri under the YSO base, preferred label, the label that matched). */
-  const rows = (...r: [string, string, string?][]) =>
-    json(JSON.stringify({ uri: "", results: r.map(([id, pref, alt]) => ({ uri: `${BASE}${id}`, type: ["skos:Concept"], prefLabel: pref, lang: "en", ...(alt ? { altLabel: alt } : {}) })) }));
+  it("reads Finto's answers with one row per concept: every row a hit, cut only at the limit", async () => {
+    const c = await client();
+    const hits = await asJson(c, "vocab_search_concepts", { query: "data", limit: 200 });
+    const raw = JSON.parse(fixture("search-unique")).results as { uri: string; type: string[] }[];
+    expect(new Set(raw.map((r) => r.uri)).size).toBe(raw.length);
+    // 164 rows, below the 200 asked for: not cut. The two concept groups (p26553, p26542) are still left out.
+    expect(raw).toHaveLength(164);
+    expect(hits.capped).toBeUndefined();
+    expect(hits.count).toBe(162);
+    expect(hits.concepts.map((h: { id: string }) => h.id)).not.toContain("p26542");
+    expect(hits.concepts.find((h: { id: string }) => h.id === "p22051").matchedLabel).toBeUndefined();
+    const suggested = await asJson(c, "vocab_suggest", { prefix: "dat" });
+    const rows50 = JSON.parse(fixture("suggest-dat-unique")).results as { uri: string }[];
+    expect(rows50).toHaveLength(50);
+    expect(suggested.count).toBe(50);
+    expect(suggested.capped).toBe(true);
+  });
+
+  /** A search answer of these rows: uri under the YSO base, preferred label, and the other label that matched with its field. */
+  const rows = (...r: [string, string, string?, string?][]) =>
+    json(JSON.stringify({ uri: "", results: r.map(([id, pref, other, field = "altLabel"]) => ({ uri: `${BASE}${id}`, type: ["skos:Concept"], prefLabel: pref, lang: "en", ...(other ? { [field]: other } : {}) })) }));
 
   it("asks a phrase that found nothing once more by its longest word, and keeps the rows whose label holds the phrase", async () => {
     // As on a Lucene text index: a phrase with a wildcard finds nothing, a single word does.
@@ -185,6 +206,50 @@ describe("the Skosmos adapter", () => {
     expect(asked("search").map((u) => u.searchParams.get("query"))).toEqual(["library aut*", "library*"]);
   });
 
+  it("asks by the longest word wherever it stands, split as a text index splits it", async () => {
+    overrides.set("search", (url) => (url.searchParams.get("query") === "*education*" || url.searchParams.get("query") === "*educ*"
+      ? rows(["c1", "Art education"], ["c2", "Music education"], ["c3", "Education", "Art education (general)"])
+      : rows()));
+    const c = await client();
+    expect((await asJson(c, "vocab_search_concepts", { query: "art education" })).concepts.map((h: { id: string }) => h.id)).toEqual(["c1", "c3"]);
+    // Suggestions: the longest word is not the first, so it is asked anywhere in a label, and labels must start with the phrase.
+    expect((await asJson(c, "vocab_suggest", { prefix: "art educ" })).concepts.map((h: { id: string }) => h.id)).toEqual(["c1", "c3"]);
+    expect(asked("search").map((u) => u.searchParams.get("query"))).toEqual(["*art education*", "*education*", "art educ*", "*educ*"]);
+    requested = [];
+    overrides.set("search", () => rows());
+    await asJson(c, "vocab_search_concepts", { query: "computer-aided  design" });
+    expect(asked("search").map((u) => u.searchParams.get("query"))).toEqual(["*computer-aided  design*", "*computer*"]);
+  });
+
+  it("keeps a row matched on a preferred label in another language or a hidden label, and ignores the user's wildcards", async () => {
+    overrides.set("search", (url) => (url.searchParams.get("query") === "*computerized*"
+      ? rows(["c1", "Library automation", "Computerized libraries", "matchedPrefLabel"], ["c2", "Catalogues", "computerized  libraries", "hiddenLabel"], ["c3", "Computers"])
+      : rows()));
+    const hits = await asJson(await client(), "vocab_search_concepts", { query: "computerized libraries*" });
+    expect(hits.concepts.map((h: { id: string; matchedLabel?: string }) => [h.id, h.matchedLabel])).toEqual([["c1", "Computerized libraries"], ["c2", undefined]]);
+  });
+
+  it("cuts suggestions from the second request at 50, and calls them capped", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => [`c${i}`, `Library automation ${i}`] as [string, string]);
+    overrides.set("search", (url) => (url.searchParams.get("query") === "library*" ? rows(...many) : rows()));
+    const suggested = await asJson(await client(), "vocab_suggest", { prefix: "library aut" });
+    expect(suggested.count).toBe(50);
+    expect(suggested.capped).toBe(true);
+  });
+
+  it("answers nothing found, not \"there may be more\", when the second request kept nothing from a full answer", async () => {
+    // Finto finds no "qq data"; asked again by "data", its 200 recorded rows hold no label with the phrase.
+    overrides.set("search", (url) => (url.searchParams.get("query") === "*data*" ? json(fixture("search")) : rows()));
+    const c = await client();
+    const hits = await asJson(c, "vocab_search_concepts", { query: "qq data" });
+    expect([hits.count, hits.capped]).toEqual([0, undefined]);
+    const md = (await call(c, "vocab_search_concepts", { query: "qq data" })).text;
+    expect(md).not.toContain("there may be more");
+    overrides.set("search", (url) => (url.searchParams.get("query") === "dat*" ? json(fixture("suggest-dat")) : rows()));
+    const suggested = await asJson(c, "vocab_suggest", { prefix: "dat qq" });
+    expect([suggested.count, suggested.capped]).toEqual([0, false]);
+  });
+
   it("asks only once when one word found nothing, or when a phrase found something", async () => {
     overrides.set("search", () => rows());
     const c = await client();
@@ -197,6 +262,7 @@ describe("the Skosmos adapter", () => {
   });
 
   it("suggests by prefix, and calls a list of 50 rows capped though fewer concepts remain", async () => {
+    overrides.set("search", () => json(fixture("suggest-dat")));
     const c = await client();
     const suggested = await asJson(c, "vocab_suggest", { prefix: "dat" });
     const rows = JSON.parse(fixture("suggest-dat")).results as { uri: string }[];
