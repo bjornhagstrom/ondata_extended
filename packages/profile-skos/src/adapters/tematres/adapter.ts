@@ -249,9 +249,10 @@ export const temaTresAdapter: VocabularyAdapter = {
       if (isNarrowerAsBroader(r, narrowerIds)) continue;
       if (type === "UF") {
         const lang = asText(r.lang);
-        // Sub-relation code H marks a hidden term (SKOS hiddenLabel), as TemaTres' own portal reads it. TemaTres
-        // master before 4.0 returns the code empty; such rows stay altLabels, as before.
-        const hidden = String(r.relation_code ?? "").trim().toUpperCase() === "H";
+        // Sub-relation code H marks a hidden term (SKOS hiddenLabel): TemaTres's default $CFG["HIDDEN_EQ"], compared
+        // exactly as its SKOS export does. TemaTres master since its commit 62d85b9 (toward 4.0) returns the code
+        // empty; such rows stay altLabels, as before.
+        const hidden = r.relation_code === "H";
         (hidden ? hiddenLabels : altLabels).push({ value: String(r.string ?? ""), ...(lang ? { lang } : {}) });
       } else if (type === "BT") broader.push(refWithExt(r, base, false));
       else if (type === "RT") related.push(refWithExt(r, base, false));

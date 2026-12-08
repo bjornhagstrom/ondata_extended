@@ -427,10 +427,13 @@ describe("paths the recorded instance has no data for (synthetic answers)", () =
     overrides.set(`${S}?task=fetchDirectTerms&arg=2&output=json`, jsonAnswer(envelope("fetchDirectTerms", "2", {
       "3": { term_id: "3", lang: "sv", string: "dataspace", isMetaTerm: "0", relation_type_id: "4", relation_type: "UF", relation_code: null },
       "90": { term_id: "90", lang: "sv", string: "dataomrde", isMetaTerm: "0", relation_type_id: "4", relation_type: "UF", relation_code: "H" },
-      "91": { term_id: "91", lang: "sv", string: "dataområdet", isMetaTerm: "0", relation_type_id: "4", relation_type: "UF", relation_code: "" }
+      "91": { term_id: "91", lang: "sv", string: "dataområdet", isMetaTerm: "0", relation_type_id: "4", relation_type: "UF", relation_code: "" },
+      // TemaTres compares the code exactly; a lower-case or padded code is another sub-relation.
+      "92": { term_id: "92", lang: "sv", string: "dataytan", isMetaTerm: "0", relation_type_id: "4", relation_type: "UF", relation_code: "h" },
+      "93": { term_id: "93", lang: "sv", string: "datafältet", isMetaTerm: "0", relation_type_id: "4", relation_type: "UF", relation_code: " H" }
     })));
     const { concept } = await json(await client(), "vocab_get_concept", { id: "2" });
-    expect(concept.altLabels).toEqual([{ value: "dataspace", lang: "sv" }, { value: "dataområdet", lang: "sv" }]);
+    expect(concept.altLabels).toEqual([{ value: "dataspace", lang: "sv" }, { value: "dataområdet", lang: "sv" }, { value: "dataytan", lang: "sv" }, { value: "datafältet", lang: "sv" }]);
     expect(concept.hiddenLabels).toEqual([{ value: "dataomrde", lang: "sv" }]);
     expect((await md(await client(), "vocab_get_concept", { id: "2" })).text).not.toContain("dataomrde");
   });
