@@ -715,7 +715,8 @@ find.
   Generic: any server that publishes such a file can be a source; the adapter stays the vocabulary's own.
 - **Only complete answers from the snapshot**: an id or a search the snapshot has no answer for (a concept added since
   the file was written), a concept that refers to one the snapshot lacks, scheme information, and every call while the
-  file cannot be had go to the live adapter as before. A failed refresh keeps the copy and asks a minute later; a
+  file cannot be had go to the live adapter as before. A failed refresh keeps the copy and asks a minute later (a
+  changed file that is no snapshot leaves none since 2026-12-08, see that entry); a
   failed first load is not retried for a minute. The URL passes the deployment's guards on every call, so one service's
   loaded snapshot is never used by a service that may not reach its host.
 - **What changes in answers** (before/after, rule 8), when the snapshot answers:
@@ -1671,16 +1672,23 @@ about 70 MB once loaded) that peak is over the limit, whatever format the file c
 format, 2026-12-07, kept locally).
 
 - **Decision**: on a 200 answer the old copy is let go before the new file is read, and the file is read line by line
-  (`indexOf`) instead of `split`. A 304, a failed request and a non-200 answer keep the copy as before.
+  (`indexOf`) instead of `split`. A 304, a failed request and a non-200 answer keep the copy as before. Only the latest
+  refresh may change the state: a refresh that settles after a newer one was started (it took longer than the 15 s
+  wait) is ignored, so a late error page cannot drop a newer good copy.
 - **Before/after** (rule 8): answers are the same. One behaviour changes: when the file changed and the new one is no
   snapshot (an error page served with 200), the old copy is no longer kept; the live service answers and the file is
   asked for again, whole, a minute later. Keeping it would mean holding both copies, which is the peak this removes.
 - **Measured** (Node 24, a synthetic file of 33,000 concepts in three languages, 18 MB, three loads in a row): the
   smallest heap that loads it went from 180 MB to 110 MB; in the middle of reading the new file the old copy is no
   longer reachable (heap 169 MB before, 100 MB after). Workers were not measured.
+- **What remains of the peak**: the old copy is still held while the new file is downloaded and decoded (the core's
+  client holds the bytes and then the text, together about twice the file size, more for text outside Latin-1), since
+  the conditional headers and the 304 and failure paths need it. A Node heap limit may not count those byte buffers;
+  a Worker's does. A random pick that waits on the live service also holds the copy it picked from until it returns.
 - **Not done**: a size cap per snapshot or a total cap across snapshots (today `MAX_SNAPSHOTS` 20 by count only);
   streaming the body (the core's client reads it whole into one string, a decision of its own); a converter from other
   services' dumps to the NDJSON format.
-- **Tests**: snapshot.test.ts, a changed file that is not a snapshot, and every line read (CRLF, blank lines, no final
-  newline).
+- **Tests**: snapshot.test.ts, a changed file that is not a snapshot, no copy held while the new file is parsed
+  (checked to fail when the copy is dropped only after a failed parse), a late load ignored (checked to fail without
+  the guard), and every line read (CRLF, blank lines, no final newline).
 

@@ -12,7 +12,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { __setDnsResolverForTests, createEngine, createMcpServer, registerProfiles } from "@ondata-extended/core";
 import type { InstanceEntry } from "@ondata-extended/profile-contract";
 import { createSkosProfile, type VocabExt } from "../src/index.js";
-import { REVALIDATE_MS, RETRY_AFTER_FAILURE_MS, __resetSnapshotsForTests, __setLoadWaitForTests, parseSnapshot } from "../src/snapshot.js";
+import { REVALIDATE_MS, RETRY_AFTER_FAILURE_MS, __hasCopyForTests, __resetSnapshotsForTests, __setLoadWaitForTests, parseSnapshot } from "../src/snapshot.js";
 
 const SAMPLE = readFileSync(join(import.meta.dirname, "fixtures", "snapshot", "unesco-sample.ndjson"), "utf8");
 const DUMP = "https://vocab.hagstrom.nu/dumps/unesco.ndjson";
@@ -440,6 +440,52 @@ describe("keeping the snapshot current", () => {
     now += 51;
     expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
     expect(dumpRequests()).toHaveLength(2);
+  });
+
+  it("lets go of the old copy before it reads a changed file", async () => {
+    const c = await client();
+    await ok(c, "vocab_search_concepts", { query: "universal" });
+    dump = { body: SAMPLE.replace('"Universal education"', '"Universal schooling"'), etag: '"v2"' };
+    now += REVALIDATE_MS;
+    const held: boolean[] = [];
+    const parse = JSON.parse;
+    vi.spyOn(JSON, "parse").mockImplementation((text: string, reviver?: Parameters<typeof JSON.parse>[1]) => {
+      // Only the snapshot's own lines (the MCP answer that follows also holds the label).
+      if (typeof text === "string" && text.startsWith('{"uri"') && text.includes("Universal schooling")) held.push(__hasCopyForTests(DUMP));
+      return parse(text, reviver);
+    });
+    expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal schooling"]);
+    expect(held.length).toBeGreaterThan(0);
+    expect(held.every((h) => !h)).toBe(true);
+  });
+
+  it("ignores a load that settles after a newer one replaced it", async () => {
+    __setLoadWaitForTests(50);
+    const fetchStub = globalThis.fetch;
+    let release: (r: Response) => void = () => {};
+    let first = true;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === DUMP && first) {
+        first = false;
+        requested.push({ url, headers: new Headers(init?.headers) });
+        return new Promise<Response>((resolve) => { release = resolve; });
+      }
+      return fetchStub(input, init);
+    }));
+    const c = await client();
+    await call(c, "vocab_search_concepts", { query: "universal" }); // the first load hangs; the live service answers
+    now += 51;
+    await ok(c, "vocab_search_concepts", { query: "universal" }); // a second load reads the file
+    expect(__hasCopyForTests(DUMP)).toBe(true);
+    // The first load now settles with an error page served as 200: it must not drop the newer copy.
+    release(new Response("<html>maintenance</html>", { status: 200, headers: { "content-type": "text/html" } }));
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(__hasCopyForTests(DUMP)).toBe(true);
+    const before = liveRequests().length;
+    expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
+    expect(liveRequests()).toHaveLength(before);
   });
 
   it("loads one copy for calls that arrive together", async () => {

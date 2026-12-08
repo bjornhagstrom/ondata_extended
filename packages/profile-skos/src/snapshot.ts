@@ -4,14 +4,16 @@
  * `broader`/`narrower`/`related`/mappings/`topConceptOf`: `[uri]`, `created`, `modified`).
  *
  * The snapshot is loaded once per process or Worker isolate and kept in memory. At most once a minute a call asks the
- * server whether the file changed (`If-None-Match`, `If-Modified-Since`): a 304 keeps the copy, a 200 replaces it. Every
- * request goes through the core's HTTP client and its guards.
+ * server whether the file changed (`If-None-Match`, `If-Modified-Since`): a 304 keeps the copy, a 200 replaces it (the
+ * old copy is let go before the new file is read, so the two are never parsed side by side). Every request goes through
+ * the core's HTTP client and its guards.
  *
  * The snapshot answers only when it has every concept an answer names. Everything else goes to the vocabulary's own adapter, as
  * without a snapshot: scheme information (to which a loaded snapshot adds the number of concepts it holds), an id or a
  * label the snapshot does not have (a concept added since the file was written), a concept that refers to one the
  * snapshot lacks, and every call while the snapshot cannot be loaded. A random concept is picked among the snapshot's.
- * A failed refresh keeps the copy it has and asks again a minute later. What the SKOS export does not carry (TemaTres
+ * A failed refresh keeps the copy it has and asks again a minute later; a changed file that is no snapshot leaves none,
+ * and the live service answers until the next good file. What the SKOS export does not carry (TemaTres
  * codes, meta-term flags, NB notes, note codes) is missing from snapshot answers; docs/DECISIONS.md lists it.
  */
 
@@ -80,6 +82,8 @@ interface State {
   failedUntil?: number;
   pending?: Promise<Snapshot | null>;
   pendingSince?: number;
+  /** Counts refreshes; only the latest may change the state (an older one that settles late is ignored). */
+  generation?: number;
 }
 
 const states = new Map<string, State>();
@@ -88,6 +92,11 @@ const states = new Map<string, State>();
 export function __resetSnapshotsForTests(): void {
   states.clear();
   LOAD_WAIT_MS = 15_000;
+}
+
+/** Whether a copy of the snapshot at `url` is held now; for tests. */
+export function __hasCopyForTests(url: string): boolean {
+  return states.get(url)?.snapshot !== undefined;
 }
 
 /** Shorten the wait for another call's load; for tests. */
@@ -184,8 +193,11 @@ async function refresh(ctx: EngineContext, url: string, state: State): Promise<S
   const headers: Record<string, string> = { Accept: "application/x-ndjson, application/json;q=0.9, */*;q=0.1" };
   if (state.snapshot && state.etag) headers["If-None-Match"] = state.etag;
   if (state.snapshot && state.lastModified) headers["If-Modified-Since"] = state.lastModified;
+  const generation = (state.generation = (state.generation ?? 0) + 1);
   try {
     const res = await ctx.http.request(url, { method: "GET", headers }, { userAgent: "honest" });
+    // A newer refresh was started while this one waited (it took longer than LOAD_WAIT_MS): that one decides.
+    if (state.generation !== generation) return state.snapshot ?? null;
     if (res.status === 304 && state.snapshot) {
       state.checkedAt = Date.now();
       return state.snapshot;
@@ -208,6 +220,7 @@ async function refresh(ctx: EngineContext, url: string, state: State): Promise<S
       }
     }
   } catch { /* no answer: handled below like a bad one */ }
+  if (state.generation !== generation) return state.snapshot ?? null;
   // A failure keeps the copy we have (unless a changed file replaced it) and asks again after a minute; without a
   // copy, the live service answers meanwhile.
   state.checkedAt = Date.now();
