@@ -9,6 +9,8 @@ import type { Validators } from "./source.js";
 /** The file beside the snapshot (`<snapshot>.meta.json`): where it came from, when, and on what terms. */
 export interface SnapshotMeta {
   source: string;
+  /** The zip entry read, when the source was an archive. */
+  entry?: string;
   fetchedAt: string;
   sourceEtag?: string;
   sourceLastModified?: string;
@@ -26,6 +28,8 @@ export interface SnapshotMeta {
 /** The options that shape the files; equal options and an unchanged source give equal files. */
 export interface RunOptions {
   source: string;
+  entry?: string;
+  format?: string;
   scheme?: string;
   languages: string[];
   license?: string;

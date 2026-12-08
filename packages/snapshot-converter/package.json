@@ -9,6 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "n3": "2.13.12"
+    "n3": "2.13.12",
+    "rdfxml-streaming-parser": "3.3.0"
   }
 }

@@ -1,13 +1,13 @@
 /**
  * npm run snapshot:convert -- --source <file or URL> --out <file.ndjson> [--scheme <URI>] [--lang fi,sv,en]
- *   [--format turtle|ntriples] [--license <text or URI>] [--attribution <text>] [--force]
+ *   [--format turtle|ntriples|rdfxml] [--entry <name in a zip>] [--license <text or URI>] [--attribution <text>] [--force]
  * Exit 0 when written or unchanged (304), 1 on an error, 2 on bad arguments.
  */
 
 import { parseArgs } from "node:util";
-import { convert } from "./index.js";
+import { convert, FORMATS, type Format } from "./index.js";
 
-const USAGE = "usage: snapshot:convert -- --source <file or URL> --out <file.ndjson> [--scheme <URI>] [--lang fi,sv,en] [--format turtle|ntriples] [--license <text>] [--attribution <text>] [--force]";
+const USAGE = "usage: snapshot:convert -- --source <file or URL> --out <file.ndjson> [--scheme <URI>] [--lang fi,sv,en] [--format turtle|ntriples|rdfxml] [--entry <name in a zip>] [--license <text>] [--attribution <text>] [--force]";
 
 async function main(): Promise<number> {
   let values;
@@ -15,7 +15,7 @@ async function main(): Promise<number> {
     ({ values } = parseArgs({
       options: {
         source: { type: "string" }, out: { type: "string" }, scheme: { type: "string" }, lang: { type: "string" },
-        format: { type: "string" }, license: { type: "string" }, attribution: { type: "string" }, force: { type: "boolean" }
+        format: { type: "string" }, entry: { type: "string" }, license: { type: "string" }, attribution: { type: "string" }, force: { type: "boolean" }
       },
       strict: true
     }));
@@ -23,7 +23,7 @@ async function main(): Promise<number> {
     console.error(`${(e as Error).message}\n${USAGE}`);
     return 2;
   }
-  if (!values.source || !values.out || (values.format && values.format !== "turtle" && values.format !== "ntriples")) {
+  if (!values.source || !values.out || (values.format && !FORMATS.includes(values.format as Format))) {
     console.error(USAGE);
     return 2;
   }
@@ -34,7 +34,8 @@ async function main(): Promise<number> {
       out: values.out,
       ...(values.scheme ? { scheme: values.scheme } : {}),
       ...(values.lang ? { languages: values.lang.split(",").map((l) => l.trim()).filter(Boolean) } : {}),
-      ...(values.format ? { format: values.format as "turtle" | "ntriples" } : {}),
+      ...(values.format ? { format: values.format as Format } : {}),
+      ...(values.entry !== undefined ? { entry: values.entry } : {}),
       ...(values.license ? { license: values.license } : {}),
       ...(values.attribution ? { attribution: values.attribution } : {}),
       force: values.force === true

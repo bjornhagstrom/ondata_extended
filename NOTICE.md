@@ -101,5 +101,12 @@ the built servers):
 | abort-controller, event-target-shim | MIT | Copyright (c) 2017, 2015 Toru Nagashima |
 | base64-js | MIT | Copyright (c) 2014 Jameson Little |
 | ieee754 | BSD-3-Clause | Copyright 2008 Fair Oaks Labs, Inc. |
+| rdfxml-streaming-parser, relative-to-absolute-iri | MIT | Copyright © 2018 Ruben Taelman |
+| rdf-data-factory | MIT | Copyright © 2020 - now Ruben Taelman |
+| validate-iri | MIT | Copyright © 2021 - now Comunica Association |
+| @rdfjs/types | MIT | Copyright (c) 2020 RDF JavaScript Libraries |
+| @rubensworks/saxes | ISC | Louis-Dominique Dubeau and contributors; derived from sax, Copyright (c) Isaac Z. Schlueter and Contributors (the package ships no licence file; ISC per its package.json) |
+| xmlchars | MIT | Copyright Louis-Dominique Dubeau and contributors to xmlchars |
+| @types/readable-stream (type declarations) | MIT | Copyright (c) Microsoft Corporation |
 
 Development dependencies (TypeScript, Vitest, esbuild, Wrangler) are not distributed.

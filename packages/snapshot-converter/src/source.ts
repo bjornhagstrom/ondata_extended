@@ -5,9 +5,15 @@
  * suit answers, not dumps.
  */
 
-import { createReadStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
+import { formatOf } from "./read.js";
+import { chooseEntry, openEntry, zipEntries } from "./zip.js";
 
 export const USER_AGENT = "ondata-extended-snapshot-converter (one request per run)";
 /** Larger dumps are refused, counted after unpacking (YSO's Turtle is 26 MB; AGROVOC's N-Triples, 1.09 GB, is out of scope). */
@@ -20,7 +26,13 @@ export interface Validators {
 
 export type Opened =
   | { changed: false }
-  | { changed: true; stream: NodeJS.ReadableStream; validators: Validators };
+  | {
+      changed: true;
+      stream: NodeJS.ReadableStream;
+      validators: Validators;
+      /** The name of the zip entry read, when the source was an archive (its format follows from this name). */
+      entry?: string;
+    };
 
 function isUrl(source: string): boolean {
   return /^https?:\/\//i.test(source);
@@ -46,18 +58,44 @@ function gunzipped(input: Readable, max: number): Readable {
   return capped(input.pipe(g), max);
 }
 
+const pathOf = (source: string): string => source.replace(/[?#].*$/, "");
+const isGz = (name: string): boolean => /\.gz$/i.test(pathOf(name));
+const isZip = (name: string): boolean => /\.zip$/i.test(pathOf(name));
+
+/**
+ * One entry of a zip archive on disk, unpacked and capped: the entry named, or the only RDF file in it. A `.gz` entry
+ * is unpacked too. `removeAfter` is a temporary file to delete once the entry has been read (or has failed).
+ */
+async function fromZip(path: string, wanted: string | undefined, maxBytes: number, removeAfter?: string): Promise<{ stream: Readable; entry: string }> {
+  try {
+    const entry = chooseEntry(await zipEntries(path), (name) => formatOf(name) !== undefined, wanted);
+    const raw = await openEntry(path, entry, maxBytes);
+    const stream = isGz(entry.name) ? gunzipped(raw, maxBytes) : capped(raw, maxBytes);
+    if (removeAfter) stream.on("close", () => { void rm(removeAfter, { recursive: true, force: true }); });
+    return { stream, entry: entry.name };
+  } catch (e) {
+    if (removeAfter) await rm(removeAfter, { recursive: true, force: true });
+    throw e;
+  }
+}
+
 /**
  * Opens the dump. For a URL with `previous` validators, a 304 means unchanged and nothing is read. A `.gz` name is
- * unpacked; a zip archive is refused (Node has no zip reader, and the dumps that come zipped are out of scope).
+ * unpacked. A zip archive (by its name or, from a URL, its content type) is downloaded to a temporary file, at most
+ * `maxBytes`, because its directory is at the end; then `entry`, or its only RDF file, is read from it.
  */
-export async function openSource(source: string, previous: Validators = {}, fetchImpl: typeof fetch = fetch, maxBytes = MAX_BYTES): Promise<Opened> {
-  const gz = /\.gz$/i.test(source.replace(/[?#].*$/, ""));
-  if (/\.zip$/i.test(source.replace(/[?#].*$/, ""))) throw new Error("A zip archive is not supported; unpack it and give the file");
+export async function openSource(source: string, previous: Validators = {}, fetchImpl: typeof fetch = fetch, maxBytes = MAX_BYTES, entry?: string): Promise<Opened> {
+  const gz = isGz(source);
   if (!isUrl(source)) {
+    if (isZip(source)) return { changed: true, ...(await fromZip(source, entry, maxBytes)), validators: {} };
+    if (entry !== undefined) throw new Error("--entry is for a zip archive");
     const file = createReadStream(source);
     return { changed: true, stream: gz ? gunzipped(file, maxBytes) : capped(file, maxBytes), validators: {} };
   }
-  const headers: Record<string, string> = { "user-agent": USER_AGENT, accept: "text/turtle, application/n-triples;q=0.9, */*;q=0.1" };
+  const headers: Record<string, string> = {
+    "user-agent": USER_AGENT,
+    accept: "text/turtle, application/n-triples;q=0.9, application/rdf+xml;q=0.9, */*;q=0.1"
+  };
   if (previous.etag) headers["if-none-match"] = previous.etag;
   if (previous.lastModified) headers["if-modified-since"] = previous.lastModified;
   const res = await fetchImpl(source, { headers, redirect: "follow" });
@@ -68,16 +106,28 @@ export async function openSource(source: string, previous: Validators = {}, fetc
   };
   if (!res.ok || !res.body) return refuse(`The source answered HTTP ${res.status}`);
   const type = res.headers.get("content-type") ?? "";
-  if (/zip/i.test(type) && !/gzip/i.test(type)) return refuse("The source answered with a zip archive, which is not supported");
   // fetch has already unpacked a body sent with Content-Encoding; only a body that is itself a .gz file is unpacked here.
   const encoded = /gzip|deflate|br/i.test(res.headers.get("content-encoding") ?? "");
   const length = Number(res.headers.get("content-length") ?? "0");
   if (length > maxBytes && !encoded) return refuse(`The dump is larger than ${maxBytes} bytes`);
+  const zip = isZip(source) || (/zip/i.test(type) && !/gzip/i.test(type));
+  if (!zip && entry !== undefined) return refuse("--entry is for a zip archive");
   const body = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
-  const packed = !encoded && (gz || /application\/(x-)?gzip/i.test(type));
   const validators: Validators = {
     ...(res.headers.get("etag") ? { etag: res.headers.get("etag")! } : {}),
     ...(res.headers.get("last-modified") ? { lastModified: res.headers.get("last-modified")! } : {})
   };
+  if (zip) {
+    const dir = await mkdtemp(join(tmpdir(), "snapshot-zip-"));
+    const path = join(dir, "dump.zip");
+    try {
+      await pipeline(capped(body, maxBytes), createWriteStream(path));
+    } catch (e) {
+      await rm(dir, { recursive: true, force: true });
+      throw e;
+    }
+    return { changed: true, ...(await fromZip(path, entry, maxBytes, dir)), validators };
+  }
+  const packed = !encoded && (gz || /application\/(x-)?gzip/i.test(type));
   return { changed: true, stream: packed ? gunzipped(body, maxBytes) : capped(body, maxBytes), validators };
 }
