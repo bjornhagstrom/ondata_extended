@@ -155,7 +155,12 @@ export function parseSnapshot(text: string): Snapshot | null {
   const byUri = new Map<string, SnapConcept>();
   let hasTopConceptOf = false;
   let complete = true;
-  for (const line of text.split("\n")) {
+  // Line by line, without splitting the whole text into an array first: only one line is held at a time.
+  for (let start = 0; start < text.length;) {
+    let end = text.indexOf("\n", start);
+    if (end < 0) end = text.length;
+    const line = text.slice(start, end);
+    start = end + 1;
     if (!line.trim()) continue;
     const c = parseLine(line);
     if (!c) continue;
@@ -186,6 +191,9 @@ async function refresh(ctx: EngineContext, url: string, state: State): Promise<S
       return state.snapshot;
     }
     if (res.status === 200 && res.text !== null) {
+      // The file changed: let go of the old copy before reading the new one, so the two are never in memory together
+      // (a Worker has 128 MB). If the new file is no snapshot, the live service answers until a good one is read.
+      state.snapshot = undefined;
       const parsed = parseSnapshot(res.text);
       if (parsed) {
         const lastModified = res.headers["last-modified"];
@@ -200,7 +208,8 @@ async function refresh(ctx: EngineContext, url: string, state: State): Promise<S
       }
     }
   } catch { /* no answer: handled below like a bad one */ }
-  // A failure keeps the copy we have and asks again after a minute; without a copy, the live service answers meanwhile.
+  // A failure keeps the copy we have (unless a changed file replaced it) and asks again after a minute; without a
+  // copy, the live service answers meanwhile.
   state.checkedAt = Date.now();
   if (!state.snapshot) state.failedUntil = Date.now() + RETRY_AFTER_FAILURE_MS;
   return state.snapshot ?? null;

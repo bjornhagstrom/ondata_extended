@@ -205,6 +205,15 @@ describe("answers from the snapshot", () => {
     expect([...s!.byUri.keys()]).toEqual([`${URI}1`]);
     expect(parseSnapshot("<html>not a snapshot</html>")).toBeNull();
   });
+
+  it("reads every line: CRLF endings, blank lines, a last line without a newline", () => {
+    const line = (n: number) => JSON.stringify({ uri: `https://a.example/${n}`, prefLabel: { en: `C${n}` } });
+    const s = parseSnapshot(`${line(1)}\r\n\r\n\n${line(2)}\n${line(3)}`);
+    expect([...s!.byUri.keys()]).toEqual(["https://a.example/1", "https://a.example/2", "https://a.example/3"]);
+    expect(parseSnapshot(line(4))!.byUri.size).toBe(1);
+    expect(parseSnapshot("")).toBeNull();
+    expect(parseSnapshot(SAMPLE)!.byUri.size).toBe(SAMPLE.split("\n").filter((l) => l.trim()).length);
+  });
 });
 
 describe("what the snapshot cannot answer goes to the live service", () => {
@@ -384,6 +393,24 @@ describe("keeping the snapshot current", () => {
     now += RETRY_AFTER_FAILURE_MS;
     await ok(c, "vocab_search_concepts", { query: "universal" });
     expect(dumpRequests()).toHaveLength(2);
+    expect(liveRequests()).toHaveLength(2);
+  });
+
+  it("lets go of the copy when the changed file is not a snapshot, uses the live service and asks again a minute later", async () => {
+    const c = await client();
+    await ok(c, "vocab_search_concepts", { query: "universal" });
+    dump = { body: "<html>maintenance</html>", etag: '"v2"' };
+    now += REVALIDATE_MS;
+    await call(c, "vocab_search_concepts", { query: "universal" });
+    expect(liveRequests()).toHaveLength(1);
+    await call(c, "vocab_search_concepts", { query: "universal" });
+    expect(dumpRequests()).toHaveLength(2);
+    dump = { body: SAMPLE, etag: '"v3"' };
+    now += RETRY_AFTER_FAILURE_MS;
+    expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
+    expect(dumpRequests()).toHaveLength(3);
+    // Without a copy the file is asked for whole, not conditionally.
+    expect(dumpRequests()[2].headers.get("if-none-match")).toBeNull();
     expect(liveRequests()).toHaveLength(2);
   });
 

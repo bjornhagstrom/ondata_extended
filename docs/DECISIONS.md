@@ -1663,3 +1663,24 @@ carries `skos:hiddenLabel`).
   recorded answer has a hidden term (Svada's recordings have none, and master returns the code empty), so the shape
   of an `H` row is taken from TemaTres's source, not from a recording.
 
+## 2026-12-08: A snapshot refresh never holds the old and the new copy at once
+
+A Worker has 128 MB of memory. When a snapshot file changed, the refresh read the new file while the old copy was still
+in memory, and split the whole text into an array of lines first. For a vocabulary the size of YSO (33,000 concepts,
+about 70 MB once loaded) that peak is over the limit, whatever format the file comes in (pre-study of the snapshot
+format, 2026-12-07, kept locally).
+
+- **Decision**: on a 200 answer the old copy is let go before the new file is read, and the file is read line by line
+  (`indexOf`) instead of `split`. A 304, a failed request and a non-200 answer keep the copy as before.
+- **Before/after** (rule 8): answers are the same. One behaviour changes: when the file changed and the new one is no
+  snapshot (an error page served with 200), the old copy is no longer kept; the live service answers and the file is
+  asked for again, whole, a minute later. Keeping it would mean holding both copies, which is the peak this removes.
+- **Measured** (Node 24, a synthetic file of 33,000 concepts in three languages, 18 MB, three loads in a row): the
+  smallest heap that loads it went from 180 MB to 110 MB; in the middle of reading the new file the old copy is no
+  longer reachable (heap 169 MB before, 100 MB after). Workers were not measured.
+- **Not done**: a size cap per snapshot or a total cap across snapshots (today `MAX_SNAPSHOTS` 20 by count only);
+  streaming the body (the core's client reads it whole into one string, a decision of its own); a converter from other
+  services' dumps to the NDJSON format.
+- **Tests**: snapshot.test.ts, a changed file that is not a snapshot, and every line read (CRLF, blank lines, no final
+  newline).
+
