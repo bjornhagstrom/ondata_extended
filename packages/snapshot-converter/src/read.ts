@@ -19,10 +19,19 @@ export function readInto(collector: SkosCollector, input: NodeJS.ReadableStream,
   let count = 0;
   return new Promise((resolve, reject) => {
     let done = false;
+    let bytes = 0;
     input.on("error", (e) => { if (!done) { done = true; reject(e); } });
+    // N3 never calls back for an input that ends without any data; such an input has no triples.
+    input.on("data", (chunk: { length: number }) => { bytes += chunk.length; });
+    input.on("end", () => { if (bytes === 0 && !done) { done = true; resolve(0); } });
     parser.parse(input, (error, quad) => {
       if (done) return;
-      if (error) { done = true; reject(error); return; }
+      if (error) {
+        done = true;
+        (input as { destroy?: () => void }).destroy?.(); // stop reading (and downloading) after a parse error
+        reject(error);
+        return;
+      }
       if (!quad) { done = true; resolve(count); return; }
       count++;
       collector.add(quad.subject, quad.predicate, quad.object);

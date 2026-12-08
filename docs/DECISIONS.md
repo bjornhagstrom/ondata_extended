@@ -1707,15 +1707,19 @@ the snapshot wrapper reads.
   labels and notes by language, broader, narrower and related filled from both sides and kept to concepts in the file
   (a link to a deprecated or foreign concept is dropped and counted), mappings, `topConceptOf` (also from the scheme's
   `hasTopConcept`), `inScheme`, created and modified. Left out: deprecated concepts (`owl:deprecated true`), concepts
-  of other schemes, blank nodes (SKOS-XL labels), collections. A second preferred label in one language becomes an
+  of other schemes, concepts the profile could not read (no preferred label, or a URI that is not http(s); links to
+  them are dropped too), blank nodes (SKOS-XL labels), collections. A second preferred label in one language becomes an
   alternative label. `--lang` keeps the chosen languages (and text without a language); a concept with no preferred
   label in them keeps all of its own, so it still has a line.
-- **Beside it** `<file>.meta.json`: source, time, the source's ETag and Last-Modified, the scheme's title, licence,
+- **Beside it** `<file>.meta.json`: source (a URL without user, password, query or fragment; a local file by its
+  name only, as the file may be served), time, the source's ETag and Last-Modified, the scheme's title, licence,
   rights, creators and publishers, and an operator's `--license` and `--attribution`. Both files are written under a
-  temporary name and renamed. Run again, it asks a URL conditionally and writes nothing on 304.
+  temporary name and renamed. Run again with the same options (recorded in the meta file) and the same converter,
+  it asks a URL conditionally and writes nothing on 304; other options ask for the whole file.
 - **Outbound traffic**: Node's fetch with its own user agent, not the core's HTTP client (rule 6): the converter is an
   operator's tool on our server, not part of an MCP server, its source is set by the operator, and the core client's
-  32 MB in-memory read does not fit dumps (as `scripts/build-ckan-ecosystem-index.mjs`). A cap of 512 MB applies.
+  32 MB in-memory read does not fit dumps (as `scripts/build-ckan-ecosystem-index.mjs`). A cap of 512 MB applies,
+  counted after unpacking; a refused answer's body is cancelled, and a parse error stops the read.
 - **Proof with YSO** (its Turtle dump read once from api.finto.fi on 2026-12-08, not kept in the repository):
   781,241 triples to 31,574 concepts in 0.9 s, peak RSS about 450 MB, NDJSON 21 MB (19 MB with `--lang sv,en`).
   The count matches Finto's statistics (33,321 concepts, 1,747 deprecated); the three top concepts match Finto's
@@ -1724,5 +1728,6 @@ the snapshot wrapper reads.
 - **Not done**: RDF/XML (EuroVoc's dump) and zip archives; SKOS-XL labels; a schedule on the server; publishing
   any converted file (a decision per source; the licence's terms, such as attribution, go with the file);
   a Skosmos vocabulary without a URI base cannot use a snapshot yet (entry of 2026-12-07).
-- **Tests**: converter.test.ts (14), with a Turtle sample written for the tests and its N-Triples twin.
+- **Tests**: converter.test.ts (23), with a Turtle sample written for the tests and its N-Triples twin, and the
+  built command line run in a child process.
 

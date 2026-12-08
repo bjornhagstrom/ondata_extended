@@ -94,7 +94,7 @@ the built servers):
 | Package | License | Copyright |
 |---|---|---|
 | n3 | MIT | Copyright ©2012–present N3.js contributors |
-| buffer | MIT | Copyright (c) Feross Aboukhadijeh, and other contributors |
+| buffer, safe-buffer | MIT | Copyright (c) Feross Aboukhadijeh, and other contributors |
 | readable-stream, string_decoder | MIT | Copyright Node.js contributors |
 | events | MIT | Copyright Joyent, Inc. and other Node contributors |
 | process | MIT | Copyright (c) 2013 Roman Shtylman |

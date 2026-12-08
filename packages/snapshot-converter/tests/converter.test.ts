@@ -3,12 +3,14 @@
  * Turtle and N-Triples alike, the files written whole, and the source asked conditionally.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
-import { createReadStream, readFileSync, readdirSync, mkdtempSync, existsSync, statSync, writeFileSync } from "node:fs";
+import { describe, it, expect, afterAll, beforeAll, beforeEach } from "vitest";
+import { createReadStream, readFileSync, readdirSync, mkdtempSync, existsSync, statSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { build } from "esbuild";
 import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SkosCollector, convert, readInto, formatOf, metaPathOf, openSource, type SnapshotLine } from "../src/index.js";
+import { SkosCollector, convert, readInto, formatOf, metaPathOf, openSource, shownSource, type SnapshotLine } from "../src/index.js";
 import { parseSnapshot } from "../../profile-skos/src/snapshot.js";
 
 const FIX = join(import.meta.dirname, "fixtures");
@@ -48,7 +50,7 @@ describe("from triples to snapshot lines", () => {
     // Links filled from the other side; the link to the deprecated p9 dropped and counted.
     expect(l.get(`${V}p3`)).toMatchObject({ broader: [`${V}p2`], narrower: [`${V}p4`], related: [`${V}p2`] });
     expect(l.get(`${V}p4`)).toMatchObject({ prefLabel: { fi: "vasarat" }, broader: [`${V}p3`], example: { fi: ["kirvesmiehen vasara"] } });
-    expect(counts).toEqual({ concepts: 4, deprecated: 1, outsideScheme: 1, prefLabelFallback: 0, linksDropped: 1 });
+    expect(counts).toEqual({ concepts: 4, deprecated: 1, unreadable: 0, outsideScheme: 1, prefLabelFallback: 0, linksDropped: 1 });
   });
 
   it("states what the scheme says about itself", async () => {
@@ -82,6 +84,38 @@ describe("from triples to snapshot lines", () => {
     expect(l.get(`${V}p4`)).toMatchObject({ prefLabel: { fi: "vasarat" } });
     expect(l.get(`${V}p4`)!.example).toBeUndefined();
     expect(counts.prefLabelFallback).toBe(1);
+  });
+
+  it("leaves out a concept the profile could not read, and every link to it", () => {
+    const c = new SkosCollector();
+    const n = (v: string) => ({ termType: "NamedNode" as const, value: v });
+    const lit = (v: string) => ({ termType: "Literal" as const, value: v, language: "en" });
+    const S = "http://www.w3.org/2004/02/skos/core#";
+    const TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+    for (const id of ["a", "b"]) {
+      c.add(n(`${V}${id}`), n(TYPE), n(`${S}Concept`));
+      c.add(n(`${V}${id}`), n(`${S}prefLabel`), lit(id));
+    }
+    c.add(n(`${V}nolabel`), n(TYPE), n(`${S}Concept`)); // SKOS-XL only, say
+    c.add(n("urn:x:1"), n(TYPE), n(`${S}Concept`));
+    c.add(n("urn:x:1"), n(`${S}prefLabel`), lit("urn"));
+    c.add(n(`${V}a`), n(`${S}broader`), n(`${V}nolabel`));
+    c.add(n(`${V}a`), n(`${S}related`), n("urn:x:1"));
+    c.add(n(`${V}b`), n(`${S}broader`), n(`${V}a`));
+    const { lines, counts } = c.build();
+    expect(lines.map((l) => l.uri)).toEqual([`${V}a`, `${V}b`]);
+    expect(lines[0]).toEqual({ uri: `${V}a`, prefLabel: { en: "a" }, narrower: [`${V}b`] });
+    expect(counts).toMatchObject({ concepts: 2, unreadable: 2, linksDropped: 2 });
+  });
+
+  it("names a scheme's creator, publisher and licence only by a URI or a text, never by a blank node", () => {
+    const c = new SkosCollector();
+    const n = (v: string) => ({ termType: "NamedNode" as const, value: v });
+    c.add(n(V), n("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"), n("http://www.w3.org/2004/02/skos/core#ConceptScheme"));
+    c.add(n(V), n("http://purl.org/dc/terms/creator"), { termType: "BlankNode", value: "b0_b1" });
+    c.add(n(V), n("http://purl.org/dc/terms/creator"), { termType: "Literal", value: "A Library", language: "" });
+    c.add(n(V), n("http://purl.org/dc/terms/license"), { termType: "BlankNode", value: "b0_b2" });
+    expect(c.build().scheme).toMatchObject({ creator: ["A Library"], license: [] });
   });
 
   it("reads N-Triples into the same lines as Turtle", async () => {
@@ -121,7 +155,7 @@ describe("files and sources", () => {
     const lines = readFileSync(out, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l));
     expect(lines.map((l) => l.uri)).toEqual([`${V}p1`, `${V}p2`, `${V}p3`, `${V}p4`]);
     const meta = JSON.parse(readFileSync(metaPathOf(out), "utf8"));
-    expect(meta).toMatchObject({ source: TTL, fetchedAt: "2026-12-08T12:00:00.000Z", license: "CC BY 4.0", attribution: "Example Library", counts: { triples: 54, concepts: 4 } });
+    expect(meta).toMatchObject({ source: "sample.ttl", fetchedAt: "2026-12-08T12:00:00.000Z", license: "CC BY 4.0", attribution: "Example Library", counts: { triples: 54, concepts: 4 } });
     expect(meta.scheme.uri).toBe(V);
   });
 
@@ -135,11 +169,38 @@ describe("files and sources", () => {
     expect(existsSync(out)).toBe(false);
   });
 
+  it("fails on an empty file instead of waiting for ever", async () => {
+    const empty = join(dir, "empty.ttl");
+    writeFileSync(empty, "");
+    await expect(convert({ source: empty, out: join(dir, "v.ndjson") })).rejects.toThrow(/No concepts/);
+  });
+
+  it("keeps the snapshot it has when writing the new one fails", async () => {
+    const out = join(dir, "v.ndjson");
+    writeFileSync(out, "OLD\n");
+    mkdirSync(`${out}.tmp-${process.pid}`); // the temporary name cannot be written
+    await expect(convert({ source: TTL, out, scheme: V })).rejects.toThrow();
+    expect(readFileSync(out, "utf8")).toBe("OLD\n");
+  });
+
+  it("names the source without credentials, query or local path", () => {
+    expect(shownSource("https://u:p@dumps.example/v.ttl?key=s#x")).toBe("https://dumps.example/v.ttl");
+    expect(shownSource("/home/op/dumps/yso-skos.ttl")).toBe("yso-skos.ttl");
+  });
+
   it("unpacks a .gz file", async () => {
     const gz = join(dir, "sample.ttl.gz");
     writeFileSync(gz, gzipSync(readFileSync(TTL)));
     const r = await convert({ source: gz, out: join(dir, "v.ndjson"), scheme: V });
     expect(r.changed && r.result.counts.concepts).toBe(4);
+  });
+
+  it("caps the unpacked size of a .gz file, not only the packed one", async () => {
+    const gz = join(dir, "big.ttl.gz");
+    const body = readFileSync(TTL);
+    writeFileSync(gz, gzipSync(Buffer.concat([body, Buffer.from(`# ${"x".repeat(20_000)}\n`)])));
+    expect(statSync(gz).size).toBeLessThan(5_000);
+    await expect(convert({ source: gz, out: join(dir, "v.ndjson"), scheme: V, maxBytes: 10_000 })).rejects.toThrow(/larger than 10000 bytes/);
   });
 
   it("stops at the byte cap", async () => {
@@ -172,6 +233,38 @@ describe("files and sources", () => {
     expect(sent[2].get("if-none-match")).toBeNull();
   });
 
+  it("asks whole again when the options changed since the last run", async () => {
+    const sent: Headers[] = [];
+    const fetchImpl = (async (_u: string, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      sent.push(h);
+      if (h.get("if-none-match") === '"e1"') return new Response(null, { status: 304 });
+      return new Response(readFileSync(TTL), { status: 200, headers: { etag: '"e1"' } });
+    }) as typeof fetch;
+    const out = join(dir, "v.ndjson");
+    const source = "https://dumps.example/v.ttl";
+    await convert({ source, out, scheme: V, fetchImpl });
+    const r = await convert({ source, out, scheme: V, license: "CC BY 4.0", fetchImpl });
+    expect(r.changed).toBe(true);
+    expect(sent[1].get("if-none-match")).toBeNull();
+    expect(JSON.parse(readFileSync(metaPathOf(out), "utf8")).license).toBe("CC BY 4.0");
+    expect(await convert({ source, out, scheme: V, license: "CC BY 4.0", fetchImpl })).toEqual({ changed: false });
+    expect((await convert({ source, out, scheme: V, license: "CC BY 4.0", languages: ["sv"], fetchImpl })).changed).toBe(true);
+  });
+
+  it("unpacks by content type, never twice, and refuses a declared length over the cap", async () => {
+    const packed = gzipSync(readFileSync(TTL));
+    const asGzip = (async () => new Response(packed, { status: 200, headers: { "content-type": "application/gzip" } })) as typeof fetch;
+    const a = await convert({ source: "https://dumps.example/v.ttl", out: join(dir, "a.ndjson"), scheme: V, fetchImpl: asGzip });
+    expect(a.changed && a.result.counts.concepts).toBe(4);
+    // A body fetch has already unpacked (Content-Encoding) is not unpacked again, even under a .gz name.
+    const decoded = (async () => new Response(readFileSync(TTL), { status: 200, headers: { "content-encoding": "gzip" } })) as typeof fetch;
+    const b = await convert({ source: "https://dumps.example/v.ttl.gz", out: join(dir, "b.ndjson"), scheme: V, fetchImpl: decoded });
+    expect(b.changed && b.result.counts.concepts).toBe(4);
+    const long = (async () => new Response("x", { status: 200, headers: { "content-length": "99999" } })) as typeof fetch;
+    await expect(openSource("https://dumps.example/v.ttl", {}, long, 1000)).rejects.toThrow(/larger than 1000 bytes/);
+  });
+
   it("asks whole when the snapshot itself is gone, and fails on an error status or a zip answer", async () => {
     const out = join(dir, "v.ndjson");
     writeFileSync(metaPathOf(out), JSON.stringify({ sourceEtag: '"e1"' }));
@@ -185,3 +278,29 @@ describe("files and sources", () => {
     await expect(openSource("https://dumps.example/v.ttl", {}, zip)).rejects.toThrow(/zip/);
   });
 });
+
+describe("the command line", () => {
+  let cli: string;
+  beforeAll(async () => {
+    // Inside the package (dist/ is ignored by git), so the bundle finds n3 in node_modules.
+    cli = join(import.meta.dirname, "..", "dist", `cli-test-${process.pid}.mjs`);
+    await build({ entryPoints: [join(import.meta.dirname, "..", "src", "cli.ts")], bundle: true, platform: "node", format: "esm", packages: "external", outfile: cli, logLevel: "silent" });
+  });
+  afterAll(() => rmSync(cli, { force: true }));
+  const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", cwd: join(import.meta.dirname, "..") });
+
+  it("exits 2 on bad arguments, 1 on an error and 0 when written, with the licence warning only when none is known", () => {
+    expect(run().status).toBe(2);
+    expect(run("--source", TTL, "--out", join(dir, "v.ndjson"), "--format", "rdfxml").status).toBe(2);
+    expect(run("--source", TTL, "--out", join(dir, "v.ndjson"), "--bogus").status).toBe(2);
+    const failed = run("--source", TTL, "--out", join(dir, "v.ndjson")); // two schemes, none named
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toMatch(/--scheme/);
+    const ok = run("--source", NT, "--out", join(dir, "v.ndjson"), "--scheme", V, "--lang", " sv , en ");
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toMatch(/"concepts":4/);
+    expect(ok.stderr).toBe(""); // the sample names its licence
+    expect(JSON.parse(readFileSync(metaPathOf(join(dir, "v.ndjson")), "utf8")).languages).toEqual(["sv", "en"]);
+  });
+});
+

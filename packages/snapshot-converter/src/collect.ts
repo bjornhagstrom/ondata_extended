@@ -69,6 +69,8 @@ export interface BuildResult {
   counts: {
     concepts: number;
     deprecated: number;
+    /** Concepts the profile could not read: no preferred label at all, or a URI that is not http(s). */
+    unreadable: number;
     outsideScheme: number;
     /** Concepts with no preferred label in the chosen languages, kept with all their preferred labels. */
     prefLabelFallback: number;
@@ -127,7 +129,8 @@ export class SkosCollector {
         if (!g.dates.has(dc)) g.dates.set(dc, copy(object.value));
       }
       if ((dc === "title" || dc === "rights") && literal) this.schemeText(s, dc, object.language ?? "", object.value);
-      if (dc === "license" || dc === "creator" || dc === "publisher") this.schemeList(s, dc, object.value);
+      // A named node or a literal; a blank node's label means nothing outside the file.
+      if ((dc === "license" || dc === "creator" || dc === "publisher") && (named || literal)) this.schemeList(s, dc, object.value);
       if (dc === "modified" && literal) this.schemeText(s, "modified", "", object.value);
       return;
     }
@@ -185,7 +188,7 @@ export class SkosCollector {
       scheme = declared[0];
     }
     const languages = new Set((options.languages ?? []).map((l) => l.toLowerCase()));
-    const counts = { concepts: 0, deprecated: 0, outsideScheme: 0, prefLabelFallback: 0, linksDropped: 0 };
+    const counts = { concepts: 0, deprecated: 0, unreadable: 0, outsideScheme: 0, prefLabelFallback: 0, linksDropped: 0 };
     const tops = scheme ? this.hasTop.get(scheme) ?? new Set<string>() : new Set<string>();
 
     // Which concepts go in.
@@ -193,6 +196,8 @@ export class SkosCollector {
     for (const [uri, g] of this.subjects) {
       if (!g.concept) continue;
       if (g.deprecated) { counts.deprecated++; continue; }
+      // Left out before links are kept, so no line links to a concept the file does not hold.
+      if (!/^https?:\/\//i.test(uri) || !g.texts.get("prefLabel")?.size) { counts.unreadable++; continue; }
       if (scheme && !g.links.get("inScheme")?.has(scheme) && !g.links.get("topConceptOf")?.has(scheme) && !tops.has(uri)) { counts.outsideScheme++; continue; }
       kept.set(uri, g);
     }
@@ -262,7 +267,6 @@ export class SkosCollector {
         }
         if (values.length) line[key] = values.sort();
       }
-      if (!line.prefLabel) continue; // the profile skips such a line anyway
       lines.push(line);
     }
     counts.concepts = lines.length;

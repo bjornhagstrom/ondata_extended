@@ -43,8 +43,9 @@ scripts/smoke-vocab.mjs`. The rest of this page describes the one-service Worker
   server that will serve the file (not in the Worker):
   `npm run snapshot:convert -- --source <dump file or URL> --out <file.ndjson> --scheme <scheme URI> [--lang sv,en] [--license <text>]`.
   It writes `<file.ndjson>` and `<file.ndjson>.meta.json` (source, time, the source's ETag and Last-Modified, the
-  scheme's title, licence and creators), each under a temporary name first; run again, it asks the source
-  conditionally and writes nothing on 304. Serving another party's file is publishing it: check its licence first.
+  scheme's title, licence and creators), each under a temporary name first; run again with the same options, it asks
+  the source conditionally and writes nothing on 304 (other options, or `--force`, ask for the whole file). Serving
+  another party's file is publishing it: check its licence first.
 - Answers are cached (except `vocab_random_concept`'s pick, which must differ on every call); responses are capped in size, and a large JSON answer is shortened with a note rather than
   cut mid-value.
 - No access control: anyone with the URL can call it. What it serves is public vocabulary content, and the

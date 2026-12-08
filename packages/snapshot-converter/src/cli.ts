@@ -46,6 +46,8 @@ async function main(): Promise<number> {
     const seconds = ((Date.now() - started) / 1000).toFixed(1);
     console.log(`wrote ${values.out}: ${JSON.stringify(r.meta.counts)} in ${seconds} s; peak RSS ${Math.round(process.resourceUsage().maxRSS / 1024)} MB`);
     if (!r.meta.scheme?.license.length && !r.meta.license) console.warn("warning: the data names no licence; give --license before publishing the file");
+    const c = r.result.counts;
+    if (c.outsideScheme > c.concepts) console.warn("warning: most concepts are outside the scheme (do they lack skos:inScheme?); check --scheme");
     return 0;
   } catch (e) {
     console.error(`error: ${(e as Error).message}`);

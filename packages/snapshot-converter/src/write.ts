@@ -19,14 +19,31 @@ export interface SnapshotMeta {
   languages: string[];
   counts: Record<string, number>;
   converter: string;
+  /** What the run was asked to do; a later run with other options asks for the whole file again. */
+  options: RunOptions;
 }
+
+/** The options that shape the files; equal options and an unchanged source give equal files. */
+export interface RunOptions {
+  source: string;
+  scheme?: string;
+  languages: string[];
+  license?: string;
+  attribution?: string;
+}
+
+const sameOptions = (a: unknown, b: RunOptions): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export const metaPathOf = (out: string): string => `${out}.meta.json`;
 
-/** The validators of the last run, if its files are there; none means ask for the whole file. */
-export async function previousValidators(out: string): Promise<Validators> {
+/**
+ * The validators of the last run, if its files are there and it was made by this converter with the same options;
+ * otherwise none, so the whole file is asked for and written anew.
+ */
+export async function previousValidators(out: string, options: RunOptions, converter: string): Promise<Validators> {
   try {
     const meta = JSON.parse(await readFile(metaPathOf(out), "utf8")) as Partial<SnapshotMeta>;
+    if (meta.converter !== converter || !sameOptions(meta.options, options)) return {};
     await access(out); // the snapshot itself must exist too
     return {
       ...(typeof meta.sourceEtag === "string" ? { etag: meta.sourceEtag } : {}),
