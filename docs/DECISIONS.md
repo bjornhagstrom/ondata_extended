@@ -723,7 +723,8 @@ find.
     sub-types, other relation types, target vocabularies or partial matches, as the SKOS export does not carry them;
   - mappings carry type and URI only, without the label and target vocabulary name the live service gives;
   - search and suggestion hits have `lang` and no `ext.tematres` (index, meta-term flag);
-  - `hiddenLabels` are filled and searched (live: always empty), and never shown as the matched label;
+  - `hiddenLabels` are filled and searched (live: filled from TemaTres's sub-relation code H since 2026-12-08, see that
+    entry), and never shown as the matched label;
   - relations are in label order (root collation at base strength, so "ä" sorts as "a", as TemaTres orders them;
     Svada's known answer for the narrower concepts of 36 stays the same), and the path follows the first broader concept by URI (in a polyhierarchy it may
     differ from TemaTres's `fetchUp`);
@@ -1637,3 +1638,22 @@ report. Revisit only if a portal is seen sending gzip without the header.
   ignored a hierarchy stated as narrower -> both ways; row limits of 2000 -> 10 000; 300 IRIs in one GET (over 8 kB)
   that failed the concept -> batches of 100, a failed batch leaves ids; the endpoint shown with its query string ->
   without it; the scheme URI error named the endpoint -> its own words.
+
+## 2026-12-08: TemaTres hidden terms as hiddenLabels on the live path
+
+TemaTres marks a hidden non-preferred term (often a misspelling kept for search) as a UF relation with sub-relation
+code `H`, given as `relation_code` by `fetchDirectTerms`; its maintainer's own portal leaves such rows out of the
+alternative terms it shows. The live adapter put every UF row in `altLabels` and returned `hiddenLabels` empty, so a
+hidden term was shown to the user as an alternative label. The snapshot path was already right (the SKOS export
+carries `skos:hiddenLabel`).
+
+- **Decision**: a UF row whose `relation_code` is `H` (trimmed, any case) goes to `hiddenLabels`; every other UF row
+  stays in `altLabels`.
+- **Before/after** (rule 8): only concepts with hidden terms change, and only in `vocab_get_concept` (and the random
+  concept): those labels move from `altLabels` to `hiddenLabels`, so the Markdown no longer shows them. Search is
+  TemaTres's own and unchanged.
+- **Limit**: TemaTres master before 4.0 (since its commit 62d85b9) returns `relation_code` and `lang` empty from
+  `fetchDirectTerms`, so there hidden terms still show as alternative labels until the field is back; nothing else can
+  tell them apart through that task. Found by the tematres-test session.
+- **Test**: profile.test.ts, a synthetic `fetchDirectTerms` answer with code null, `H` and empty.
+

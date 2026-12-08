@@ -239,6 +239,7 @@ export const temaTresAdapter: VocabularyAdapter = {
 
     const self = ref(row, base);
     const altLabels: Label[] = [];
+    const hiddenLabels: Label[] = [];
     const broader: ConceptRef[] = [];
     const related: ConceptRef[] = [];
     const otherRelations: Record<string, unknown>[] = [];
@@ -248,7 +249,10 @@ export const temaTresAdapter: VocabularyAdapter = {
       if (isNarrowerAsBroader(r, narrowerIds)) continue;
       if (type === "UF") {
         const lang = asText(r.lang);
-        altLabels.push({ value: String(r.string ?? ""), ...(lang ? { lang } : {}) });
+        // Sub-relation code H marks a hidden term (SKOS hiddenLabel), as TemaTres' own portal reads it. TemaTres
+        // master before 4.0 returns the code empty; such rows stay altLabels, as before.
+        const hidden = String(r.relation_code ?? "").trim().toUpperCase() === "H";
+        (hidden ? hiddenLabels : altLabels).push({ value: String(r.string ?? ""), ...(lang ? { lang } : {}) });
       } else if (type === "BT") broader.push(refWithExt(r, base, false));
       else if (type === "RT") related.push(refWithExt(r, base, false));
       // Other relation types (TemaTres' SQL also returns e.g. EQ) are kept, not dropped.
@@ -295,7 +299,7 @@ export const temaTresAdapter: VocabularyAdapter = {
     return {
       ...self,
       altLabels,
-      hiddenLabels: [],
+      hiddenLabels,
       notes: conceptNotes,
       broader,
       narrower: inOrder(down.rows).map((r) => refWithExt(r, base)),

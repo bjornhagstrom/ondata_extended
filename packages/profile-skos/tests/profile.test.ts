@@ -423,6 +423,18 @@ describe("paths the recorded instance has no data for (synthetic answers)", () =
     expect((await json(await client(), "vocab_broader", { id: "36" })).concepts).toEqual([]);
   });
 
+  it("puts UF terms with sub-relation code H in hiddenLabels, not altLabels", async () => {
+    overrides.set(`${S}?task=fetchDirectTerms&arg=2&output=json`, jsonAnswer(envelope("fetchDirectTerms", "2", {
+      "3": { term_id: "3", lang: "sv", string: "dataspace", isMetaTerm: "0", relation_type_id: "4", relation_type: "UF", relation_code: null },
+      "90": { term_id: "90", lang: "sv", string: "dataomrde", isMetaTerm: "0", relation_type_id: "4", relation_type: "UF", relation_code: "H" },
+      "91": { term_id: "91", lang: "sv", string: "dataområdet", isMetaTerm: "0", relation_type_id: "4", relation_type: "UF", relation_code: "" }
+    })));
+    const { concept } = await json(await client(), "vocab_get_concept", { id: "2" });
+    expect(concept.altLabels).toEqual([{ value: "dataspace", lang: "sv" }, { value: "dataområdet", lang: "sv" }]);
+    expect(concept.hiddenLabels).toEqual([{ value: "dataomrde", lang: "sv" }]);
+    expect((await md(await client(), "vocab_get_concept", { id: "2" })).text).not.toContain("dataomrde");
+  });
+
   it("keeps relation types other than BT, RT and UF in ext instead of dropping them", async () => {
     overrides.set(`${S}?task=fetchDirectTerms&arg=2&output=json`, jsonAnswer(envelope("fetchDirectTerms", "2", {
       "4": { term_id: "4", lang: "sv", string: "Deltagare", isMetaTerm: "0", relation_type_id: "2", relation_type: "RT" },
