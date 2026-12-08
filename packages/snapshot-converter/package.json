@@ -1,0 +1,14 @@
+{
+  "name": "@ondata-extended/snapshot-converter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Turns a published SKOS dump (Turtle or N-Triples) into the NDJSON snapshot the SKOS profile reads. Runs in Node, never in a Worker.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "n3": "2.13.12"
+  }
+}

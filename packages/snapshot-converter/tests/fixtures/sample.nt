@@ -1,0 +1,55 @@
+# sample.ttl written out as N-Triples by N3 2.13.12 (for the tests).
+<http://example.org/v/> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#ConceptScheme> .
+<http://example.org/v/> <http://www.w3.org/2000/01/rdf-schema#label> "Example vocabulary"@en .
+<http://example.org/v/> <http://www.w3.org/2000/01/rdf-schema#label> "Exempelvokabulär"@sv .
+<http://example.org/v/> <http://purl.org/dc/elements/1.1/creator> "Example Library"@en .
+<http://example.org/v/> <http://purl.org/dc/terms/publisher> <http://example.org/library> .
+<http://example.org/v/> <http://creativecommons.org/ns#license> <http://creativecommons.org/licenses/by/4.0/> .
+<http://example.org/v/> <http://purl.org/dc/terms/modified> "2026-12-08T00:00:00+00:00" .
+<http://example.org/v/> <http://www.w3.org/2004/02/skos/core#hasTopConcept> <http://example.org/v/p1> .
+<http://example.org/v/other> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#ConceptScheme> .
+<http://example.org/v/p1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#Concept> .
+<http://example.org/v/p1> <http://www.w3.org/2004/02/skos/core#inScheme> <http://example.org/v/> .
+<http://example.org/v/p1> <http://www.w3.org/2004/02/skos/core#prefLabel> "objects"@en .
+<http://example.org/v/p1> <http://www.w3.org/2004/02/skos/core#prefLabel> "objekt"@sv .
+<http://example.org/v/p1> <http://www.w3.org/2004/02/skos/core#prefLabel> "esineet"@fi .
+<http://example.org/v/p1> <http://www.w3.org/2004/02/skos/core#definition> "Things one can <b>touch</b>."@en .
+<http://example.org/v/p1> <http://purl.org/dc/terms/created> "1990-01-01"^^<http://www.w3.org/2001/XMLSchema#date> .
+<http://example.org/v/p1> <http://purl.org/dc/terms/modified> "2023-02-08"^^<http://www.w3.org/2001/XMLSchema#date> .
+<http://example.org/v/p2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#Concept> .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#inScheme> <http://example.org/v/> .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#prefLabel> "tools"@en .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#prefLabel> "verktyg"@sv .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#prefLabel> "redskap"@sv .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#altLabel> "implements"@en .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#hiddenLabel> "tols"@en .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#broader> <http://example.org/v/p1> .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#related> <http://example.org/v/p3> .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#exactMatch> <http://example.net/x/9> .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#closeMatch> <http://www.wikidata.org/entity/Q39546> .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#scopeNote> "Hand tools and machines."@en .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#note> "En anteckning."@sv .
+<http://example.org/v/p3> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#Concept> .
+<http://example.org/v/p3> <http://www.w3.org/2004/02/skos/core#inScheme> <http://example.org/v/> .
+<http://example.org/v/p3> <http://www.w3.org/2004/02/skos/core#prefLabel> "hammers"@en .
+<http://example.org/v/p3> <http://www.w3.org/2004/02/skos/core#prefLabel> "hammare"@sv .
+<http://example.org/v/p3> <http://www.w3.org/2004/02/skos/core#broader> <http://example.org/v/p2> .
+<http://example.org/v/p3> <http://www.w3.org/2004/02/skos/core#broader> <http://example.org/v/p9> .
+<http://example.org/v/p3> <http://www.w3.org/2004/02/skos/core#narrower> <http://example.org/v/p4> .
+<http://example.org/v/p4> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#Concept> .
+<http://example.org/v/p4> <http://www.w3.org/2004/02/skos/core#inScheme> <http://example.org/v/> .
+<http://example.org/v/p4> <http://www.w3.org/2004/02/skos/core#prefLabel> "vasarat"@fi .
+<http://example.org/v/p4> <http://www.w3.org/2004/02/skos/core#example> "kirvesmiehen vasara"@fi .
+<http://example.org/v/p9> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#Concept> .
+<http://example.org/v/p9> <http://www.w3.org/2004/02/skos/core#inScheme> <http://example.org/v/> .
+<http://example.org/v/p9> <http://www.w3.org/2002/07/owl#deprecated> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.org/v/p9> <http://www.w3.org/2004/02/skos/core#prefLabel> "old tools"@en .
+<http://example.org/v/q1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#Concept> .
+<http://example.org/v/q1> <http://www.w3.org/2004/02/skos/core#inScheme> <http://example.org/v/other> .
+<http://example.org/v/q1> <http://www.w3.org/2004/02/skos/core#prefLabel> "elsewhere"@en .
+<http://example.org/v/c1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#Collection> .
+<http://example.org/v/c1> <http://www.w3.org/2004/02/skos/core#prefLabel> "tools by material"@en .
+<http://example.org/v/c1> <http://www.w3.org/2004/02/skos/core#member> <http://example.org/v/p2> .
+_:n3-0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2008/05/skos-xl#Label> .
+<http://example.org/v/p2> <http://www.w3.org/2004/02/skos/core#altLabel> _:n3-0 .
+_:b0_b1 <http://www.w3.org/2004/02/skos/core#prefLabel> "a blank concept"@en .
