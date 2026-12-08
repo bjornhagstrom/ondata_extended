@@ -32,6 +32,11 @@ export type Opened =
       validators: Validators;
       /** The name of the zip entry read, when the source was an archive (its format follows from this name). */
       entry?: string;
+      /**
+       * The base for relative IRIs in the dump: the URL that answered (after redirects), without user, password, query
+       * or fragment, so a key in the URL cannot become part of a concept's URI.
+       */
+      base?: string;
     };
 
 function isUrl(source: string): boolean {
@@ -48,6 +53,8 @@ function capped(input: Readable, max: number): Readable {
     }
   });
   input.on("error", (e) => cap.destroy(e));
+  // Failing or destroyed, the cap ends what feeds it too: a file is closed, a download cancelled.
+  cap.on("close", () => { if (!input.readableEnded) input.destroy(); });
   return input.pipe(cap);
 }
 
@@ -55,10 +62,26 @@ function capped(input: Readable, max: number): Readable {
 function gunzipped(input: Readable, max: number): Readable {
   const g = createGunzip();
   input.on("error", (e) => g.destroy(e));
+  g.on("close", () => { if (!input.readableEnded) input.destroy(); });
   return capped(input.pipe(g), max);
 }
 
 const pathOf = (source: string): string => source.replace(/[?#].*$/, "");
+
+/** A URL without user, password, query and fragment (they may hold a key); undefined when it is not one. */
+export function baseOf(url: string): string | undefined {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return undefined;
+    u.username = "";
+    u.password = "";
+    u.search = "";
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return undefined;
+  }
+}
 const isGz = (name: string): boolean => /\.gz$/i.test(pathOf(name));
 const isZip = (name: string): boolean => /\.zip$/i.test(pathOf(name));
 
@@ -113,6 +136,7 @@ export async function openSource(source: string, previous: Validators = {}, fetc
   const zip = isZip(source) || (/zip/i.test(type) && !/gzip/i.test(type));
   if (!zip && entry !== undefined) return refuse("--entry is for a zip archive");
   const body = Readable.fromWeb(res.body as import("node:stream/web").ReadableStream);
+  const base = baseOf(res.url || source);
   const validators: Validators = {
     ...(res.headers.get("etag") ? { etag: res.headers.get("etag")! } : {}),
     ...(res.headers.get("last-modified") ? { lastModified: res.headers.get("last-modified")! } : {})
@@ -126,8 +150,8 @@ export async function openSource(source: string, previous: Validators = {}, fetc
       await rm(dir, { recursive: true, force: true });
       throw e;
     }
-    return { changed: true, ...(await fromZip(path, entry, maxBytes, dir)), validators };
+    return { changed: true, ...(await fromZip(path, entry, maxBytes, dir)), validators, ...(base ? { base } : {}) };
   }
   const packed = !encoded && (gz || /application\/(x-)?gzip/i.test(type));
-  return { changed: true, stream: packed ? gunzipped(body, maxBytes) : capped(body, maxBytes), validators };
+  return { changed: true, stream: packed ? gunzipped(body, maxBytes) : capped(body, maxBytes), validators, ...(base ? { base } : {}) };
 }

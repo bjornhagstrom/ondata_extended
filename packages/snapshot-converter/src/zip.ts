@@ -1,18 +1,20 @@
 /**
  * Reads one entry of a zip archive on disk with Node's own zlib, without a zip library: the central directory at the
  * end names the entries, and the chosen one is streamed through inflateRaw. Stored and deflated entries only; zip64,
- * encrypted entries and other methods are refused. The cap counts the unpacked bytes.
+ * encrypted entries and other methods are refused. The cap counts the unpacked bytes; the entry's CRC-32 and size are
+ * checked at its end, so a damaged or cut archive fails instead of giving part of a file.
  */
 
 import { createReadStream } from "node:fs";
 import { open } from "node:fs/promises";
-import { Readable } from "node:stream";
-import { createInflateRaw } from "node:zlib";
+import { Readable, Transform } from "node:stream";
+import { crc32, createInflateRaw } from "node:zlib";
 
 export interface ZipEntry {
   name: string;
   method: number;
   flags: number;
+  crc: number;
   compressedSize: number;
   size: number;
   localHeaderOffset: number;
@@ -54,6 +56,7 @@ export async function zipEntries(path: string): Promise<ZipEntry[]> {
         name: dir.toString("utf8", p + 46, p + 46 + nameLength),
         flags: dir.readUInt16LE(p + 8),
         method: dir.readUInt16LE(p + 10),
+        crc: dir.readUInt32LE(p + 16),
         compressedSize: dir.readUInt32LE(p + 20),
         size: dir.readUInt32LE(p + 24),
         localHeaderOffset: dir.readUInt32LE(p + 42)
@@ -91,7 +94,26 @@ export function chooseEntry(entries: readonly ZipEntry[], known: (name: string) 
   );
 }
 
-/** The entry's bytes, unpacked; fails when more than `max` bytes come out. */
+/** Passes the bytes on and fails at the end when their CRC-32 or count is not what the archive records. */
+function verified(input: Readable, entry: ZipEntry): Readable {
+  let crc = 0;
+  let size = 0;
+  const check = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      crc = crc32(chunk, crc);
+      size += chunk.length;
+      done(null, chunk);
+    },
+    flush(done) {
+      done(crc >>> 0 === entry.crc >>> 0 && size === entry.size ? null : new Error(`The zip entry ${JSON.stringify(entry.name)} is damaged (CRC-32 or size does not match)`));
+    }
+  });
+  input.on("error", (e) => check.destroy(e));
+  check.on("close", () => { if (!input.readableEnded) input.destroy(); });
+  return input.pipe(check);
+}
+
+/** The entry's bytes, unpacked and checked against the archive's CRC-32 and size. */
 export async function openEntry(path: string, entry: ZipEntry, max: number): Promise<Readable> {
   if (entry.flags & 1) throw new Error("An encrypted zip entry is not supported");
   if (entry.method !== 0 && entry.method !== 8) throw new Error(`Zip compression method ${entry.method} is not supported`);
@@ -105,10 +127,11 @@ export async function openEntry(path: string, entry: ZipEntry, max: number): Pro
   }
   if (local.readUInt32LE(0) !== LOCAL) throw new Error("A broken zip archive (local header)");
   const start = entry.localHeaderOffset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
-  if (entry.compressedSize === 0) return Readable.from([]); // an empty entry
+  if (entry.compressedSize === 0) return verified(Readable.from([]), entry); // an empty entry
   const raw = createReadStream(path, { start, end: start + entry.compressedSize - 1 });
-  if (entry.method === 0) return raw;
+  if (entry.method === 0) return verified(raw, entry);
   const inflate = createInflateRaw();
   raw.on("error", (e) => inflate.destroy(e));
-  return raw.pipe(inflate);
+  inflate.on("close", () => { if (!raw.readableEnded) raw.destroy(); });
+  return verified(raw.pipe(inflate), entry);
 }

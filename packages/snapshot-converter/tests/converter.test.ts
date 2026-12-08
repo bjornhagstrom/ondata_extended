@@ -167,6 +167,16 @@ describe("from triples to snapshot lines", () => {
     await expect(readInto(new SkosCollector(), Readable.from([xml("c/1")]), "rdfxml")).rejects.toThrow(/relative IRI/);
   });
 
+  it("fails on RDF/XML cut short, and on a file in another encoding than UTF-8", async () => {
+    const NS = `xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:skos="http://www.w3.org/2004/02/skos/core#"`;
+    const cut = `<rdf:RDF ${NS}><skos:Concept rdf:about="http://x.example/1"><skos:prefLabel xml:lang="en">a</skos:prefLabel></skos:Concept><skos:Concept rdf:about="http://x.example/2">`;
+    await expect(readInto(new SkosCollector(), Readable.from([cut]), "rdfxml")).rejects.toThrow();
+    const latin1 = Buffer.from(`<?xml version="1.0" encoding="ISO-8859-1"?><rdf:RDF ${NS}><skos:Concept rdf:about="http://x.example/1"><skos:prefLabel xml:lang="sv">vokabulär</skos:prefLabel></skos:Concept></rdf:RDF>`, "latin1");
+    await expect(readInto(new SkosCollector(), Readable.from([latin1]), "rdfxml")).rejects.toThrow(/ISO-8859-1; only UTF-8/);
+    const utf8 = Buffer.from(latin1.toString("latin1").replace("ISO-8859-1", "UTF-8"));
+    expect(await readInto(new SkosCollector(), Readable.from([utf8]), "rdfxml")).toBe(2);
+  });
+
   it("keeps a character whole when a chunk of RDF/XML ends inside it", async () => {
     const doc = Buffer.from(`<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:skos="http://www.w3.org/2004/02/skos/core#"><skos:Concept rdf:about="http://x.example/1"><skos:prefLabel xml:lang="sv">Exempelvokabulär</skos:prefLabel></skos:Concept></rdf:RDF>`);
     const split = doc.indexOf(Buffer.from("ä")) + 1; // between the two bytes of "ä"
@@ -333,6 +343,38 @@ describe("files and sources", () => {
     await expect(openSource("https://dumps.example/v.ttl", {}, long, 1000)).rejects.toThrow(/larger than 1000 bytes/);
   });
 
+  it("resolves relative IRIs against the URL that answered, without its query, so a key in it is never written", async () => {
+    const xml = `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:skos="http://www.w3.org/2004/02/skos/core#"><skos:ConceptScheme rdf:about=""/><skos:Concept rdf:about="#c1"><skos:inScheme rdf:resource=""/><skos:prefLabel xml:lang="en">a</skos:prefLabel></skos:Concept></rdf:RDF>`;
+    const ttl = `@prefix skos: <http://www.w3.org/2004/02/skos/core#> . <> a skos:ConceptScheme . <#c1> a skos:Concept ; skos:inScheme <> ; skos:prefLabel "a"@en .`;
+    for (const [name, body] of [["d.rdf", xml], ["d.ttl", ttl]] as const) {
+      const answered = `https://mirror.example/dumps/${name}?key=s`;
+      const fetchImpl = (async () => {
+        const r = new Response(body, { status: 200 });
+        Object.defineProperty(r, "url", { value: answered }); // as after a redirect
+        return r;
+      }) as typeof fetch;
+      const out = join(dir, `${name}.ndjson`);
+      const r = await convert({ source: `https://dumps.example/${name}?key=s`, out, fetchImpl });
+      expect(r.changed && r.result.counts.concepts).toBe(1);
+      expect(JSON.parse(readFileSync(out, "utf8")).uri).toBe(`https://mirror.example/dumps/${name}#c1`);
+      expect(readFileSync(out, "utf8") + readFileSync(metaPathOf(out), "utf8")).not.toContain("key=s");
+    }
+  });
+
+  it("cancels the download when it fails partway: an unknown format, the cap, a parse error", async () => {
+    let cancelled = 0;
+    const endless = (async () => new Response(new ReadableStream({
+      pull(c) { c.enqueue(new TextEncoder().encode("<http://a.example/s> <http://a.example/p> <http://a.example/o> .\n")); },
+      cancel() { cancelled++; }
+    }), { status: 200 })) as typeof fetch;
+    const out = join(dir, "v.ndjson");
+    await expect(convert({ source: "https://dumps.example/download", out, fetchImpl: endless })).rejects.toThrow(/--format/);
+    await expect(convert({ source: "https://dumps.example/v.nt", out, fetchImpl: endless, maxBytes: 10_000 })).rejects.toThrow(/larger than/);
+    await expect(convert({ source: "https://dumps.example/v.rdf", out, fetchImpl: endless })).rejects.toThrow();
+    for (let i = 0; i < 100 && cancelled < 3; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(cancelled).toBe(3);
+  });
+
   it("asks whole when the snapshot itself is gone, and fails on an error status", async () => {
     const out = join(dir, "v.ndjson");
     writeFileSync(metaPathOf(out), JSON.stringify({ sourceEtag: '"e1"' }));
@@ -347,6 +389,12 @@ describe("files and sources", () => {
 
 describe("zip archives", () => {
   const rdf = () => readFileSync(RDF);
+  const temporary = () => readdirSync(tmpdir()).filter((n) => n.startsWith("snapshot-zip-")).length;
+  /** The removal follows the stream's close and is not awaited; wait for it, up to a second. */
+  async function removed(before: number): Promise<void> {
+    for (let i = 0; i < 100 && temporary() !== before; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(temporary()).toBe(before);
+  }
 
   it("reads the only RDF file of an archive, deflated or stored, beside other files and directories", async () => {
     for (const store of [false, true]) {
@@ -399,6 +447,20 @@ describe("zip archives", () => {
     expect(existsSync(join(dir, "v.ndjson"))).toBe(false);
   });
 
+  it("fails on an entry whose CRC-32 or size does not match the archive, stored or deflated", async () => {
+    const out = join(dir, "v.ndjson");
+    const zip = join(dir, "x.zip");
+    const stored = zipOf([{ name: "v.rdf", data: rdf(), store: true }]);
+    stored[30 + "v.rdf".length + rdf().indexOf(Buffer.from("objects"))] ^= 0x01; // "objects" becomes "nbjects"
+    writeFileSync(zip, stored);
+    await expect(convert({ source: zip, out, scheme: V })).rejects.toThrow(/damaged/);
+    const deflated = zipOf([{ name: "v.rdf", data: rdf() }]);
+    deflated.writeUInt32LE((deflated.readUInt32LE(deflated.length - 22 - 46 - "v.rdf".length + 16) ^ 1) >>> 0, deflated.length - 22 - 46 - "v.rdf".length + 16);
+    writeFileSync(zip, deflated);
+    await expect(convert({ source: zip, out, scheme: V })).rejects.toThrow(/damaged/);
+    expect(existsSync(out)).toBe(false);
+  });
+
   it("refuses an encrypted entry, another compression method, zip64 and a file that is not an archive", async () => {
     const out = join(dir, "v.ndjson");
     const zip = join(dir, "x.zip");
@@ -417,8 +479,8 @@ describe("zip archives", () => {
     expect(existsSync(out)).toBe(false);
   });
 
-  it("downloads an archive from a URL to a temporary file, removes it afterwards, and resolves against the URL", async () => {
-    const before = readdirSync(tmpdir()).filter((n) => n.startsWith("snapshot-zip-")).length;
+  it("downloads an archive from a URL to a temporary file and removes it afterwards", async () => {
+    const before = temporary();
     const body = zipOf([{ name: "dump.rdf", data: rdf() }]);
     const sent: Headers[] = [];
     const fetchImpl = (async (_u: string, init?: RequestInit) => {
@@ -430,13 +492,12 @@ describe("zip archives", () => {
     expect(r.changed && r.result.counts.concepts).toBe(4);
     expect(sent[0].get("accept")).toMatch(/application\/rdf\+xml/);
     expect(JSON.parse(readFileSync(metaPathOf(out), "utf8"))).toMatchObject({ source: "https://dumps.example/download", entry: "dump.rdf", sourceEtag: '"z1"' });
-    await new Promise((resolve) => setTimeout(resolve, 50)); // the removal follows the stream's close
-    expect(readdirSync(tmpdir()).filter((n) => n.startsWith("snapshot-zip-")).length).toBe(before);
+    await removed(before);
     // A broken archive is removed too, and an archive over the cap is not kept on disk.
     const broken = (async () => new Response("PK nothing", { status: 200, headers: { "content-type": "application/zip" } })) as typeof fetch;
     await expect(convert({ source: "https://dumps.example/v.zip", out: join(dir, "b.ndjson"), scheme: V, fetchImpl: broken })).rejects.toThrow(/Not a zip archive/);
     await expect(convert({ source: "https://dumps.example/v.zip", out: join(dir, "b.ndjson"), scheme: V, fetchImpl, maxBytes: 100 })).rejects.toThrow(/larger than 100 bytes/);
-    expect(readdirSync(tmpdir()).filter((n) => n.startsWith("snapshot-zip-")).length).toBe(before);
+    await removed(before);
   });
 
   it("asks whole again when the entry changed since the last run", async () => {

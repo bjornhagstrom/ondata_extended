@@ -6,7 +6,7 @@
 
 import { SkosCollector, type BuildOptions, type BuildResult } from "./collect.js";
 import { formatOf, readInto, type Format } from "./read.js";
-import { openSource } from "./source.js";
+import { baseOf, openSource } from "./source.js";
 import { previousValidators, writeSnapshot, type RunOptions, type SnapshotMeta } from "./write.js";
 
 export { SkosCollector, type BuildOptions, type BuildResult, type SnapshotLine, type SchemeFacts } from "./collect.js";
@@ -41,14 +41,7 @@ export type ConvertResult =
  * (they may hold a key), a local file by its name only (not a path on our server).
  */
 export function shownSource(source: string): string {
-  if (/^https?:\/\//i.test(source)) {
-    const u = new URL(source);
-    u.username = "";
-    u.password = "";
-    u.search = "";
-    u.hash = "";
-    return u.toString();
-  }
+  if (/^https?:\/\//i.test(source)) return baseOf(source) ?? "";
   return source.split(/[\\/]/).pop() ?? source;
 }
 
@@ -76,7 +69,7 @@ export async function convert(options: ConvertOptions): Promise<ConvertResult> {
     throw new Error(unknown);
   }
   const collector = new SkosCollector();
-  const triples = await readInto(collector, opened.stream, format, url ? options.source : undefined);
+  const triples = await readInto(collector, opened.stream, format, opened.base);
   const built = collector.build(options);
   if (built.lines.length === 0) throw new Error("No concepts found; nothing written");
   const meta: SnapshotMeta = {

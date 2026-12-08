@@ -107,6 +107,7 @@ the built servers):
 | @rdfjs/types | MIT | Copyright (c) 2020 RDF JavaScript Libraries |
 | @rubensworks/saxes | ISC | Louis-Dominique Dubeau and contributors; derived from sax, Copyright (c) Isaac Z. Schlueter and Contributors (the package ships no licence file; ISC per its package.json) |
 | xmlchars | MIT | Copyright Louis-Dominique Dubeau and contributors to xmlchars |
-| @types/readable-stream (type declarations) | MIT | Copyright (c) Microsoft Corporation |
+| @types/readable-stream, @types/node (type declarations) | MIT | Copyright (c) Microsoft Corporation |
+| undici-types (type declarations) | MIT | Copyright (c) Matteo Collina and Undici contributors |
 
 Development dependencies (TypeScript, Vitest, esbuild, Wrangler) are not distributed.
