@@ -5,7 +5,8 @@
  * between the start of two requests to one service within a case (the core's host policy), so a service sees two
  * requests a second at most, with the engine's honest user agent. The JSON answer is checked against the known
  * answer; the Markdown answer of a case that is not an error must not be an error. SKOS_LIVE_CASES=<text> runs only the cases whose
- * name contains it.
+ * name contains it. A case with `"unlisted": true` goes to a second server whose list is empty (same allowlist), so a
+ * vocabulary is read by its address alone.
  */
 
 import { describe, it, expect } from "vitest";
@@ -37,7 +38,7 @@ interface Expect {
   length?: number;
   startsWith?: string;
 }
-interface Case { name: string; tool: string; args: Record<string, unknown>; expect: Expect }
+interface Case { name: string; tool: string; args: Record<string, unknown>; expect: Expect; unlisted?: boolean }
 const smoke = JSON.parse(readFileSync(join(import.meta.dirname, "smoke", "adapters.json"), "utf8")) as {
   vocabularies: InstanceEntry<VocabExt>[];
   allowedDomains: string;
@@ -71,12 +72,18 @@ function problem(c: Case, text: string, isError: boolean): string | null {
 describe.skipIf(!LIVE)("the Skosmos and KB adapters against the live services", () => {
   it("gives the known answer for every case in JSON, and a Markdown answer that is not an error", async () => {
     const engine = createEngine({ configPrefixes: ["VOCAB"], configSource: { VOCAB_ALLOWED_DOMAINS: smoke.allowedDomains }, cacheOrigin: "https://t.internal" });
-    const server = createMcpServer({ name: "smoke", version: "0" });
     const hostPolicies = Object.fromEntries(smoke.allowedDomains.split(",").map((h) => [h.trim(), { minIntervalMs: MIN_INTERVAL_MS }]));
-    registerProfiles(server, [createSkosProfile({ vocabularies: smoke.vocabularies, hostPolicies })], engine);
-    const [a, b] = InMemoryTransport.createLinkedPair();
-    const client = new Client({ name: "smoke", version: "0" });
-    await Promise.all([server.connect(a), client.connect(b)]);
+    // One engine, so the host policy spaces requests from both servers alike.
+    const connect = async (vocabularies: InstanceEntry<VocabExt>[]) => {
+      const server = createMcpServer({ name: "smoke", version: "0" });
+      registerProfiles(server, [createSkosProfile({ vocabularies, hostPolicies })], engine);
+      const [a, b] = InMemoryTransport.createLinkedPair();
+      const c = new Client({ name: "smoke", version: "0" });
+      await Promise.all([server.connect(a), c.connect(b)]);
+      return c;
+    };
+    const listed = await connect(smoke.vocabularies);
+    const unlisted = await connect([]);
 
     const failures: string[] = [];
     const cases = ONLY ? smoke.cases.filter((c) => c.name.toLowerCase().includes(ONLY)) : smoke.cases;
@@ -84,6 +91,7 @@ describe.skipIf(!LIVE)("the Skosmos and KB adapters against the live services", 
     for (const [i, c] of cases.entries()) {
       if (i > 0) await new Promise((r) => setTimeout(r, PAUSE_MS));
       const format = c.expect.isError ? "markdown" : "json";
+      const client = c.unlisted ? unlisted : listed;
       let p: string | null;
       // A call that throws (a client timeout, an answer that is not JSON) fails its case, not the whole run.
       try {

@@ -148,6 +148,13 @@ export interface VocabularyAdapter {
    * so a tool given that address uses this adapter. The first adapter that recognizes it wins; none: TemaTres.
    */
   recognizes?(url: URL): boolean;
+  /**
+   * Whether this instance takes any concept URI, not only those under its base URL or concept URI base: true when its
+   * ids are whole URIs and the service itself answers only for its own concepts (a URI of another vocabulary is not
+   * found there), so no URI can name a different concept of this vocabulary. Honoured only when the vocabulary is
+   * named (`vocab`); a URI alone never picks such a vocabulary.
+   */
+  acceptsAnyUri?(instance: VocabularyInstance): boolean;
   getConcept(ctx: EngineContext, instance: VocabularyInstance, id: string): Promise<Concept | null>;
   broader(ctx: EngineContext, instance: VocabularyInstance, id: string): Promise<ConceptRef[] | null>;
   narrower(ctx: EngineContext, instance: VocabularyInstance, id: string): Promise<ConceptRef[] | null>;

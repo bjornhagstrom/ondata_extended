@@ -129,7 +129,10 @@ function resolveConcept(entries: Entries, vocab: string | undefined, idOrUri: st
     if (best) chosen = best.id;
   }
   const { instance, adapter } = resolver.resolve(chosen);
-  if (isUri && !(uri && belongsTo(uri, prefixesOf(instance.baseUrl, instance.conceptUriBase)))) {
+  // A vocabulary that takes any URI does so only when named: a URI never picks one by its prefix, so without `vocab`
+  // it would otherwise go to the default and be "not found" there rather than refused with the hint to name it.
+  const anyUri = vocab?.trim() ? adapter.acceptsAnyUri?.(instance) === true : false;
+  if (isUri && !anyUri && !(uri && belongsTo(uri, prefixesOf(instance.baseUrl, instance.conceptUriBase)))) {
     throw new ForeignConceptUriError(raw, instance.id);
   }
   return { instance, adapter, id: (isUri ? adapter.idFromUri?.(instance, raw) : undefined) ?? localId(idOrUri) };
