@@ -75,6 +75,7 @@ npm install
 npm run check        # typecheck, boundaries, Workers bundle, tests
 npm run build        # packages/host-{vocab,ckan,parliament,example}/dist/{index,worker}.js
 npm run smoke:vocab  # known answers against the live test vocabulary
+npm run smoke:skos-adapters  # known answers from Finto (Skosmos) and id.kb.se (KB) through the SKOS adapters
 npm run smoke:ckan   # ondata's known answers against live CKAN portals (builds first)
 npm run smoke:example # known answers against the Senate's Akoma Ntoso files on GitHub (builds first)
 ```

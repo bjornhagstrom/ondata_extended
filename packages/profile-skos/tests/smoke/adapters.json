@@ -1,0 +1,36 @@
+{
+  "about": "Known answers for the SKOS profile's Skosmos and KB adapters against the live services (Finto's YSO, id.kb.se's Svenska ämnesord). Run with: npm run smoke:skos-adapters. Each case calls one tool through MCP and checks which concept comes back. Answers confirmed live on 2026-12-07.",
+  "vocabularies": [
+    { "id": "yso", "baseUrl": "https://api.finto.fi/rest/v1/yso/", "ext": { "adapter": "skosmos", "conceptUriBase": "http://www.yso.fi/onto/yso/", "defaultLang": "en" } },
+    { "id": "sao", "baseUrl": "https://id.kb.se/term/sao", "ext": { "adapter": "kb" } }
+  ],
+  "allowedDomains": "api.finto.fi,id.kb.se",
+  "cases": [
+    { "name": "yso scheme info", "tool": "vocab_scheme_info", "args": { "vocab": "yso" }, "expect": { "jsonPath": "scheme.title", "equals": "YSO - General Finnish ontology" } },
+    { "name": "yso search on a Finnish alternative label", "tool": "vocab_search_concepts", "args": { "vocab": "yso", "query": "massadata" }, "expect": { "jsonPath": "concepts", "containsId": "p27202" } },
+    { "name": "yso suggest", "tool": "vocab_suggest", "args": { "vocab": "yso", "prefix": "big dat" }, "expect": { "jsonPath": "concepts", "containsId": "p27202" } },
+    { "name": "yso concept", "tool": "vocab_get_concept", "args": { "vocab": "yso", "id": "p27202" }, "expect": { "jsonPath": "concept.prefLabel", "equals": "big data" } },
+    { "name": "yso concept by URI", "tool": "vocab_get_concept", "args": { "id": "http://www.yso.fi/onto/yso/p27202" }, "expect": { "jsonPath": "concept.broader", "containsId": "p27250" } },
+    { "name": "yso broader", "tool": "vocab_broader", "args": { "vocab": "yso", "id": "p27202" }, "expect": { "jsonPath": "concepts", "containsId": "p27250" } },
+    { "name": "yso narrower", "tool": "vocab_narrower", "args": { "vocab": "yso", "id": "p27250" }, "expect": { "jsonPath": "concepts", "containsId": "p27202" } },
+    { "name": "yso related", "tool": "vocab_related", "args": { "vocab": "yso", "id": "p27202" }, "expect": { "jsonPath": "concepts", "containsId": "p40081" } },
+    { "name": "yso top concepts", "tool": "vocab_top_concepts", "args": { "vocab": "yso" }, "expect": { "jsonPath": "concepts", "containsId": "p4762" } },
+    { "name": "yso unknown concept", "tool": "vocab_get_concept", "args": { "vocab": "yso", "id": "p999999999" }, "expect": { "isError": true, "textContains": "No concept with id" } },
+    { "name": "yso no random concept", "tool": "vocab_random_concept", "args": { "vocab": "yso" }, "expect": { "isError": true, "textContains": "does not offer a random concept" } },
+
+    { "name": "sao scheme info", "tool": "vocab_scheme_info", "args": { "vocab": "sao" }, "expect": { "jsonPath": "scheme.title", "equals": "Svenska ämnesord" } },
+    { "name": "sao search on a non-preferred label", "tool": "vocab_search_concepts", "args": { "vocab": "sao", "query": "datalogi" }, "expect": { "jsonPath": "concepts", "firstId": "Datavetenskap" } },
+    { "name": "sao suggest", "tool": "vocab_suggest", "args": { "vocab": "sao", "prefix": "datavet" }, "expect": { "jsonPath": "concepts", "firstId": "Datavetenskap" } },
+    { "name": "sao concept with a path", "tool": "vocab_get_concept", "args": { "vocab": "sao", "id": "RUP" }, "expect": { "jsonPath": "concept.path", "idsEqual": ["Datavetenskap", "Systemutveckling", "RUP"] } },
+    { "name": "sao concept with a space", "tool": "vocab_get_concept", "args": { "vocab": "sao", "id": "Big data" }, "expect": { "jsonPath": "concept.prefLabel", "equals": "Big data" } },
+    { "name": "sao concept with parentheses", "tool": "vocab_get_concept", "args": { "vocab": "sao", "id": "Ontologier (datavetenskap)" }, "expect": { "jsonPath": "concept.prefLabel", "equals": "Ontologier (datavetenskap)" } },
+    { "name": "sao concept with a slash", "tool": "vocab_get_concept", "args": { "vocab": "sao", "id": "Attribution (konst/litteratur)" }, "expect": { "jsonPath": "concept.prefLabel", "equals": "Attribution (konst/litteratur)" } },
+    { "name": "sao concept by URI", "tool": "vocab_get_concept", "args": { "id": "https://id.kb.se/term/sao/Big%20data" }, "expect": { "jsonPath": "concept.id", "equals": "Big data" } },
+    { "name": "sao broader", "tool": "vocab_broader", "args": { "vocab": "sao", "id": "Systemutveckling" }, "expect": { "jsonPath": "concepts", "containsId": "Datavetenskap" } },
+    { "name": "sao narrower", "tool": "vocab_narrower", "args": { "vocab": "sao", "id": "Datavetenskap" }, "expect": { "jsonPath": "concepts", "containsId": "Systemutveckling" } },
+    { "name": "sao related", "tool": "vocab_related", "args": { "vocab": "sao", "id": "RUP" }, "expect": { "jsonPath": "concepts", "containsId": "UML" } },
+    { "name": "sao no top concepts", "tool": "vocab_top_concepts", "args": { "vocab": "sao" }, "expect": { "jsonPath": "concepts", "length": 0 } },
+    { "name": "sao random concept", "tool": "vocab_random_concept", "args": { "vocab": "sao" }, "expect": { "jsonPath": "concept.uri", "startsWith": "https://id.kb.se/term/sao/" } },
+    { "name": "sao unknown concept", "tool": "vocab_get_concept", "args": { "vocab": "sao", "id": "Finns inte alls xyz" }, "expect": { "isError": true, "textContains": "No concept with id" } }
+  ]
+}
