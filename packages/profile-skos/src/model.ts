@@ -143,6 +143,11 @@ export interface VocabularyAdapter {
    * (a hash URI, an id with a slash); undefined to fall back to that.
    */
   idFromUri?(instance: VocabularyInstance, uri: string): string | undefined;
+  /**
+   * Whether an address that is not on the deployment's list is one of this backend's (by its shape only, no request),
+   * so a tool given that address uses this adapter. The first adapter that recognizes it wins; none: TemaTres.
+   */
+  recognizes?(url: URL): boolean;
   getConcept(ctx: EngineContext, instance: VocabularyInstance, id: string): Promise<Concept | null>;
   broader(ctx: EngineContext, instance: VocabularyInstance, id: string): Promise<ConceptRef[] | null>;
   narrower(ctx: EngineContext, instance: VocabularyInstance, id: string): Promise<ConceptRef[] | null>;

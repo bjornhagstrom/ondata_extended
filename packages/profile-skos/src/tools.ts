@@ -623,6 +623,11 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
   // The backends' own sentences for the descriptions, once each (AdapterTexts).
   const backendSays = (pick: (t: NonNullable<VocabularyAdapter["texts"]>) => string | undefined): string =>
     [...new Set(adaptersInUse(entries).map((a) => (a.texts ? pick(a.texts) : undefined)).filter((t): t is string => !!t))].map((t) => ` ${t}`).join("");
+  // An adapter reached only by recognizing an address has said nothing in the descriptions: where its sentence explains
+  // an answer (an empty list), the answer carries it instead, as `note`.
+  const described = new Set(adaptersInUse(entries).map((a) => a.id));
+  const unsaid = (adapter: VocabularyAdapter, pick: (t: NonNullable<VocabularyAdapter["texts"]>) => string | undefined): string | undefined =>
+    described.has(adapter.id) || !adapter.texts ? undefined : pick(adapter.texts);
 
   const searchConcepts: ToolSpec<{ query: z.ZodString; vocab: typeof vocabArg; limit: typeof limitArg; response_format: typeof formatArg }> = {
     name: "vocab_search_concepts",
@@ -644,10 +649,12 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
       const { instance, adapter } = resolve(entries, args.vocab);
       const [all, source] = await withSource(sourceOf, ctx, instance, adapter, () => adapter.search(ctx, instance, args.query));
       const shown = all.slice(0, args.limit);
+      const note = all.length === 0 ? unsaid(adapter, (t) => t.search) : undefined;
       // Only a backend that says it cut the list adds `capped` (HitList); the answer is otherwise as before.
-      return respond(ctx, args.response_format, { vocab: instance.id, query: args.query, count: all.length, ...(all.capped ? { capped: true } : {}), concepts: shown, source },
+      return respond(ctx, args.response_format, { vocab: instance.id, query: args.query, count: all.length, ...(all.capped ? { capped: true } : {}), ...(note ? { note } : {}), concepts: shown, source },
         () => hitsMarkdown(ctx, `Concepts matching "${ctx.output.sanitizeInline(args.query)}"`, shown, all.length) +
-          (all.capped ? "\n\nThe service stopped at its limit, so there may be more: use a more specific text." : ""), sourceMarkdown(ctx, source));
+          (all.capped ? "\n\nThe service stopped at its limit, so there may be more: use a more specific text." : "") +
+          (note ? `\n\n${note}` : ""), sourceMarkdown(ctx, source));
     }
   };
 
@@ -766,8 +773,10 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
     async handler(args, ctx) {
       const { instance, adapter } = resolve(entries, args.vocab);
       const [refs, source] = await withSource(sourceOf, ctx, instance, adapter, () => adapter.topConcepts(ctx, instance));
-      return respond(ctx, args.response_format, { vocab: instance.id, concepts: refs, source }, () =>
-        `# Top concepts of ${ctx.output.sanitizeInline(instance.id)}\n\n${refs.map((r) => refLine(ctx, r)).join("\n") || "None."}`,
+      const note = refs.length === 0 ? unsaid(adapter, (t) => t.topConcepts) : undefined;
+      return respond(ctx, args.response_format, { vocab: instance.id, ...(note ? { note } : {}), concepts: refs, source }, () =>
+        `# Top concepts of ${ctx.output.sanitizeInline(instance.id)}\n\n${refs.map((r) => refLine(ctx, r)).join("\n") || "None."}` +
+          (note ? `\n\n${note}` : ""),
         sourceMarkdown(ctx, source));
     }
   };

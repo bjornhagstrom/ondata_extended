@@ -2,8 +2,8 @@
  * Known vocabularies and how a tool argument becomes one.
  *
  * The profile knows no vocabulary itself: a deployment passes its own list (`createSkosProfile({ vocabularies })`).
- * `vocab` may be an id from that list, the base URL of a listed instance, or the base URL of any other TemaTres
- * installation (then the TemaTres adapter is assumed). Every request still goes through the core's guards, so a
+ * `vocab` may be an id from that list, the base URL of a listed instance, or the address of any other vocabulary
+ * service: an adapter that recognizes the address reads it (`recognizes`), else the TemaTres adapter. Every request still goes through the core's guards, so a
  * deployment's allowlist decides what is reachable.
  */
 
@@ -42,12 +42,21 @@ export interface VocabExt {
 export const ADAPTERS: Record<string, VocabularyAdapter> = { [temaTresAdapter.id]: temaTresAdapter, [skosmosAdapter.id]: skosmosAdapter, [kbAdapter.id]: kbAdapter };
 
 /**
- * The adapter for a base URL that is not on the deployment's list. The service cannot yet tell one backend from
- * another by its address, so an unlisted address is read as this one.
+ * The adapter for a base URL that is not on the deployment's list and that no adapter recognizes (TemaTres's addresses
+ * have no shape of their own: any path may hold its services.php).
  */
 export const ADDRESS_ADAPTER: VocabularyAdapter = temaTresAdapter;
 
-/** The adapters a deployment's tools may reach: those of its list, and the one for an unlisted address. */
+/** The adapter for an unlisted address: the first that recognizes it, else ADDRESS_ADAPTER. */
+export function adapterForAddress(url: URL): VocabularyAdapter {
+  return Object.values(ADAPTERS).find((a) => a.recognizes?.(url)) ?? ADDRESS_ADAPTER;
+}
+
+/**
+ * The adapters whose sentences go into the tools' descriptions: those of the deployment's list, and the one for an
+ * unlisted address that none recognizes. An adapter reached only by recognizing an address adds none, so a
+ * deployment's descriptions do not speak of backends it does not list (its error hints still apply).
+ */
 export function adaptersInUse(entries: readonly InstanceEntry<VocabExt>[] = []): VocabularyAdapter[] {
   const ids = new Set([...entries.map((e) => e.ext.adapter), ADDRESS_ADAPTER.id]);
   return [...ids].map((id) => ADAPTERS[id]).filter((a): a is VocabularyAdapter => a !== undefined);
@@ -100,7 +109,8 @@ export function createResolver(entries: readonly InstanceEntry<VocabExt>[] = [])
         throw new UnknownVocabularyError(wanted);
       }
       if (url.protocol !== "https:" && url.protocol !== "http:") throw new UnknownVocabularyError(wanted);
-      return { instance: { id: url.toString(), baseUrl: url.toString(), adapter: ADDRESS_ADAPTER.id }, adapter: ADDRESS_ADAPTER };
+      const adapter = adapterForAddress(url);
+      return { instance: { id: url.toString(), baseUrl: url.toString(), adapter: adapter.id }, adapter };
     }
   };
 }

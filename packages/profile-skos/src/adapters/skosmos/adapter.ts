@@ -140,6 +140,11 @@ export const skosmosAdapter: VocabularyAdapter = {
 
   idFromUri: (instance, uri) => afterBase(instance, uri),
 
+  // A vocabulary's REST root: …/rest/v1/<vocabulary>/. Read by address it has no concept URI base, so its tools other
+  // than vocab_scheme_info say, before any request, that the vocabulary must be listed with one (SkosmosConfigError)
+  // rather than fail as another backend.
+  recognizes: (url) => /\/rest\/v1\/[^/]+\/?$/.test(url.pathname) && !url.search,
+
   async schemeInfo(ctx, instance): Promise<SchemeInfo> {
     // In the instance's language when it names one (the title of the source line of every answer); else the default.
     const lang = instance.defaultLang;
@@ -164,16 +169,19 @@ export const skosmosAdapter: VocabularyAdapter = {
 
   // Labels in every language are searched (`lang` would limit that); `labellang` picks the labels shown.
   async search(ctx, instance, query) {
+    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const labellang = await langOf(ctx, instance);
     return hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `*${query}*`, labellang, maxhits: String(MAX_HITS) }), MAX_HITS);
   },
 
   async suggest(ctx, instance, prefix) {
+    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const labellang = await langOf(ctx, instance);
     return hitsFrom(instance, await callRest(ctx, instance.baseUrl, "search", { query: `${prefix}*`, labellang, maxhits: String(MAX_SUGGESTIONS) }), MAX_SUGGESTIONS);
   },
 
   async getConcept(ctx, instance, id) {
+    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const uri = conceptUri(instance, id);
     const lang = await langOf(ctx, instance);
     const [data, up] = await Promise.all([
@@ -221,24 +229,28 @@ export const skosmosAdapter: VocabularyAdapter = {
   },
 
   async broader(ctx, instance, id) {
+    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const lang = await langOf(ctx, instance);
     const a = await callRest(ctx, instance.baseUrl, "broader", { uri: conceptUri(instance, id), lang });
     return a ? refsFrom(instance, a.broader, lang) : null;
   },
 
   async narrower(ctx, instance, id) {
+    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const lang = await langOf(ctx, instance);
     const a = await callRest(ctx, instance.baseUrl, "narrower", { uri: conceptUri(instance, id), lang });
     return a ? refsFrom(instance, a.narrower, lang) : null;
   },
 
   async related(ctx, instance, id) {
+    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const lang = await langOf(ctx, instance);
     const a = await callRest(ctx, instance.baseUrl, "related", { uri: conceptUri(instance, id), lang });
     return a ? refsFrom(instance, a.related, lang) : null;
   },
 
   async topConcepts(ctx, instance) {
+    uriBase(instance); // without one, no request: the vocabulary must be listed with its concept URI base
     const lang = await langOf(ctx, instance);
     const a = await callRest(ctx, instance.baseUrl, "topConcepts", { lang });
     return a ? refsFrom(instance, a.topconcepts, lang) : [];

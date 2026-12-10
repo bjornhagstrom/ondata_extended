@@ -273,4 +273,23 @@ describe("the Skosmos adapter", () => {
       { type: "scopeNote", value: "Use for the phenomenon.", lang: "en", sourceType: "skos:scopeNote" }
     ]);
   });
+
+  it("recognizes a Skosmos REST root by its address, and says it must be listed with a concept URI base", async () => {
+    const c = await client([]);
+    const info = await asJson(c, "vocab_scheme_info", { vocab: REST });
+    expect((info.scheme ?? info).title).toBe("YSO - General Finnish ontology");
+    requested = [];
+    for (const [tool, args] of [
+      ["vocab_search_concepts", { query: "data" }], ["vocab_suggest", { prefix: "dat" }], ["vocab_get_concept", { id: "p27202" }],
+      ["vocab_broader", { id: "p27202" }], ["vocab_narrower", { id: "p27202" }], ["vocab_related", { id: "p27202" }], ["vocab_top_concepts", {}]
+    ] as const) {
+      const r = await call(c, tool, { vocab: REST, ...args });
+      expect(r.isError, tool).toBe(true);
+      expect(r.text, tool).toContain("needs a concept URI base");
+    }
+    // Known before any request about concepts: only the source line's vocabulary data was read.
+    expect(requested.filter((u) => !["", "vocabularyStatistics"].includes(u.pathname.slice(new URL(REST).pathname.length)))).toEqual([]);
+    expect(requested.some((u) => u.pathname.endsWith("services.php"))).toBe(false);
+  });
 });
+
