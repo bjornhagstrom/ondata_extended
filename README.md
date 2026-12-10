@@ -98,6 +98,6 @@ To give your vocabularies ids, a default and a sentence for the assistant, chang
 
 Test deployment (Cloudflare Workers, `docs/DECISIONS.md`): `npx wrangler login` once, then `npm run deploy:ckan` and
 `npm run deploy:vocab`. wrangler sends no usage telemetry (`send_metrics = false`). `npm run deploy:parliament`
-exists but has not been run (deploying needs Björn's ok).
+exists but has not been run.
 
 Read first: `docs/DECISIONS.md`, `docs/test-parity.md`, `docs/tematres-api-derisking.md`.

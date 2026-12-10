@@ -1,4 +1,4 @@
-# The example profile's Worker (docs/writing-a-profile.md). Not deployed; deploying needs Björn's ok.
+# The example profile's Worker (docs/writing-a-profile.md). Not deployed.
 # A token raises GitHub's limit of 60 requests an hour per IP: `wrangler secret put AKN_GITHUB_TOKEN`.
 name = "ondata-extended-akn-example"
 main = "dist/worker.js"

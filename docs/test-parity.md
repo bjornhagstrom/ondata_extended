@@ -14,7 +14,7 @@ changed tests. Three principles:
    prefixes.
 2. **What a test expects is not weakened.** Expectations (`expect`), fixtures and `tests/smoke/cases.json` for
    existing behaviour stay. A changed expectation is allowed only for a deliberate behaviour change, and is logged
-   below with the reason. The reviewer checks this list against the diff.
+   below with the reason. A review checks this list against the diff.
 3. **Black-box parity for the CKAN profile**: every CKAN tool called through MCP with fixture responses, output
    compared with ondata's server at `09e8cdc`. (Arrives with the CKAN profile.)
 
