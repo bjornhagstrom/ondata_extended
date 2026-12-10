@@ -229,6 +229,7 @@ asserts the original texts unchanged.
 | `packages/core/tests/sparql.test.ts` | 4 of 14 | `injectLimit`, `flattenBindings`, and (parliament round 1) the update keyword on `SparqlValidationError` (the other 10 are ported, see above) |
 | `packages/core/tests/client.test.ts` (round 2) | +6 | `allowlistedAs` (first hop only, literal guards kept); a gzip body without Content-Encoding or with `identity` is unpacked, within the decompressed cap, and kept as it came when it only starts like gzip; `TransportError.kind` asserted in the existing transport tests |
 | `packages/core/tests/engine.test.ts` (round 2) | +5 | `strictInput` (MCP and `runRowsTool`), `validateUrl` with the private-host exemption, `cache.defaultTtlSeconds` |
+| `packages/core/tests/engine.test.ts` (round 5) | +1 | a resource template through a real MCP client: the URI matched, the variables and the context handed to `read`, its contents returned |
 | `packages/profile-ckan/tests/http.test.ts` (round 2, end of file) | 4 | the allowlist on the caller's host across the portals.json rewrite, a caller host outside it, a redirect loop without retry hint, an oversized body as `CkanApiError` |
 | `packages/profile-ckan/tests/parity/` (round 2) | 95 + 95 | our profile against ondata for the 13 cases of the ported tools plus 7 offline cases; ondata's Node path against its fetch path for all 95 |
 | `packages/core/tests/engine.test.ts` (parliament round 1) | +1 | the SDK gets the raw input shape unless the tool is strict (an empty shape lists as `{ type: "object", properties: {} }`) |
