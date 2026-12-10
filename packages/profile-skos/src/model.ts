@@ -2,7 +2,7 @@
  * The SKOS profile's model and the adapter contract.
  *
  * Tools speak SKOS (prefLabel, altLabel, broader, narrower, related, notes, mappings). An
- * adapter turns one backend (TemaTres first; Skosmos or plain SPARQL later) into this model.
+ * adapter turns one backend (TemaTres, Skosmos; a plain SKOS file or SPARQL later) into this model.
  * What a backend has beyond SKOS passes through untouched under `ext.<adapter>`, so nothing
  * is lost, only sorted.
  */
@@ -60,6 +60,9 @@ export interface SearchHit extends ConceptRef {
   matchedLabel?: string;
   ext?: Record<string, unknown>;
 }
+
+/** Search hits; `capped` when the backend says it cut the list at its limit (else the tools judge by `maxSuggestions`). */
+export type HitList = SearchHit[] & { capped?: boolean };
 
 export interface SchemeInfo {
   uri: string;
@@ -131,8 +134,13 @@ export interface VocabularyAdapter {
   /** The most suggestions the backend returns, when it caps them; vocab_suggest then says a full list is capped. */
   readonly maxSuggestions?: number;
   schemeInfo(ctx: EngineContext, instance: VocabularyInstance): Promise<SchemeInfo>;
-  search(ctx: EngineContext, instance: VocabularyInstance, query: string): Promise<SearchHit[]>;
-  suggest(ctx: EngineContext, instance: VocabularyInstance, prefix: string): Promise<SearchHit[]>;
+  search(ctx: EngineContext, instance: VocabularyInstance, query: string): Promise<HitList>;
+  suggest(ctx: EngineContext, instance: VocabularyInstance, prefix: string): Promise<HitList>;
+  /**
+   * The local id for a concept URI of this instance, when the backend's ids are not simply the URI's last path segment
+   * (a hash URI, an id with a slash); undefined to fall back to that.
+   */
+  idFromUri?(instance: VocabularyInstance, uri: string): string | undefined;
   getConcept(ctx: EngineContext, instance: VocabularyInstance, id: string): Promise<Concept | null>;
   broader(ctx: EngineContext, instance: VocabularyInstance, id: string): Promise<ConceptRef[] | null>;
   narrower(ctx: EngineContext, instance: VocabularyInstance, id: string): Promise<ConceptRef[] | null>;
