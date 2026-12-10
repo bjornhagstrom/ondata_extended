@@ -1,0 +1,1 @@
+{"recorded": "2026-12-07", "url": "https://begrepp.hagstrom.nu/services.php?task=fetchDirectTerms&arg=36&output=json", "contentType": "application/json", "note": "A TemaTres build from between 3.6.1 and upstream 474c499 (it reports itself as 4.0): the narrower terms come back labelled BT."}

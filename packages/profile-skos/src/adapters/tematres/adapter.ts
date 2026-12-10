@@ -144,6 +144,16 @@ function hits(rows: Record<string, unknown>[], base: string): SearchHit[] {
   });
 }
 
+/**
+ * A TemaTres build from between 3.6.1 and upstream 474c499 (2026-11-16, part of the 4.0 work) answers fetchDirectTerms
+ * with the term's narrower terms labelled "BT" as well as its own broader terms; 3.6.1 and builds from 474c499 on
+ * return only its own. Such a build and 4.0 both report "TemaTres 4.0", so the version cannot tell them apart: a "BT"
+ * row that fetchDown also lists is a narrower term, not a broader one.
+ */
+function isNarrowerAsBroader(row: Record<string, unknown>, narrowerIds: ReadonlySet<string>): boolean {
+  return row.relation_type === "BT" && narrowerIds.has(asId(row.term_id));
+}
+
 export const temaTresAdapter: VocabularyAdapter = {
   id: "tematres",
 
@@ -209,8 +219,10 @@ export const temaTresAdapter: VocabularyAdapter = {
     const broader: ConceptRef[] = [];
     const related: ConceptRef[] = [];
     const otherRelations: Record<string, unknown>[] = [];
+    const narrowerIds = new Set(down.rows.map((r) => asId(r.term_id)));
     for (const r of direct.rows) {
       const type = String(r.relation_type ?? "");
+      if (isNarrowerAsBroader(r, narrowerIds)) continue;
       if (type === "UF") {
         const lang = asText(r.lang);
         altLabels.push({ value: String(r.string ?? ""), ...(lang ? { lang } : {}) });
@@ -275,11 +287,17 @@ export const temaTresAdapter: VocabularyAdapter = {
 
   async broader(ctx, instance, id) {
     if (!isNumericId(id)) return null;
-    const [base, term, direct] = await Promise.all([
-      conceptUriBase(ctx, instance), callTask(ctx, instance.baseUrl, "fetchTerm", id), callTask(ctx, instance.baseUrl, "fetchDirectTerms", id)
+    // fetchDown only checks the BT rows (isNarrowerAsBroader): its failure counts only when there is a BT row to check.
+    const [[base, term, direct], down] = await Promise.all([
+      Promise.all([conceptUriBase(ctx, instance), callTask(ctx, instance.baseUrl, "fetchTerm", id), callTask(ctx, instance.baseUrl, "fetchDirectTerms", id)]),
+      callTask(ctx, instance.baseUrl, "fetchDown", id).then((answer) => ({ answer }), (error: unknown) => ({ error }))
     ]);
     if (!term.rows[0]) return null;
-    return direct.rows.filter((r) => r.relation_type === "BT").map((r) => refWithExt(r, base, false));
+    const rows = direct.rows.filter((r) => r.relation_type === "BT");
+    if (!rows.length) return [];
+    if ("error" in down) throw down.error;
+    const narrowerIds = new Set(down.answer.rows.map((r) => asId(r.term_id)));
+    return rows.filter((r) => !isNarrowerAsBroader(r, narrowerIds)).map((r) => refWithExt(r, base, false));
   },
 
   async narrower(ctx, instance, id) {
