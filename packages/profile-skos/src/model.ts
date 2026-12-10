@@ -2,7 +2,7 @@
  * The SKOS profile's model and the adapter contract.
  *
  * Tools speak SKOS (prefLabel, altLabel, broader, narrower, related, notes, mappings). An
- * adapter turns one backend (TemaTres, Skosmos, KB's id.kb.se; a plain SKOS file or SPARQL later) into this model.
+ * adapter turns one backend (TemaTres, Skosmos, KB's id.kb.se, SKOS over SPARQL; a plain SKOS file later) into this model.
  * What a backend has beyond SKOS passes through untouched under `ext.<adapter>`, so nothing
  * is lost, only sorted.
  */
@@ -95,6 +95,8 @@ export interface VocabularyInstance {
   defaultLang?: string;
   /** The text before the id in this instance's concept URIs, when known. */
   conceptUriBase?: string;
+  /** A separate service endpoint the adapter reads (a SPARQL endpoint), where the base URL names the vocabulary. */
+  endpoint?: string;
   /**
    * The SKOS note property of the instance's own note types, by the backend's code (e.g. a TemaTres note type `CH` that
    * the instance exports as skos:changeNote). Used before the adapter's defaults; a private type stays hidden.

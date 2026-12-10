@@ -1,0 +1,4 @@
+
+{ "head": { "link": [], "vars": ["r", "l"] },
+  "results": { "distinct": false, "ordered": true, "bindings": [
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/4488" }	, "l": { "type": "literal", "xml:lang": "en", "value": "data processing" }} ] } }

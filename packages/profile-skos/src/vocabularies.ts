@@ -13,6 +13,7 @@ import type { Note, VocabularyAdapter, VocabularyInstance } from "./model.js";
 import { temaTresAdapter } from "./adapters/tematres/adapter.js";
 import { skosmosAdapter } from "./adapters/skosmos/adapter.js";
 import { kbAdapter } from "./adapters/kb/adapter.js";
+import { sparqlAdapter } from "./adapters/sparql/adapter.js";
 import { withSnapshot } from "./snapshot.js";
 
 export interface VocabExt {
@@ -21,6 +22,11 @@ export interface VocabExt {
   title?: string;
   /** The text before the id in concept URIs, as the instance's SKOS export writes them. */
   conceptUriBase?: string;
+  /**
+   * For an adapter that reads a separate service endpoint (the SPARQL adapter): its URL, whose host must be allowed like
+   * any other. The base URL then names the vocabulary (its concept scheme URI) and is never requested.
+   */
+  endpoint?: string;
   /**
    * A full snapshot of the vocabulary (NDJSON, one SKOS concept per line), kept in memory and revalidated at most once a
    * minute; the adapter answers what the snapshot cannot (src/snapshot.ts). Its host must be allowed like any other.
@@ -39,7 +45,7 @@ export interface VocabExt {
   write?: { url: string; keySetting: string };
 }
 
-export const ADAPTERS: Record<string, VocabularyAdapter> = { [temaTresAdapter.id]: temaTresAdapter, [skosmosAdapter.id]: skosmosAdapter, [kbAdapter.id]: kbAdapter };
+export const ADAPTERS: Record<string, VocabularyAdapter> = { [temaTresAdapter.id]: temaTresAdapter, [skosmosAdapter.id]: skosmosAdapter, [kbAdapter.id]: kbAdapter, [sparqlAdapter.id]: sparqlAdapter };
 
 /**
  * The adapter for a base URL that is not on the deployment's list and that no adapter recognizes (TemaTres's addresses
@@ -96,6 +102,7 @@ export function createResolver(entries: readonly InstanceEntry<VocabExt>[] = [])
             adapter: entry.ext.adapter,
             ...(entry.ext.defaultLang ? { defaultLang: entry.ext.defaultLang } : {}),
             ...(entry.ext.conceptUriBase ? { conceptUriBase: entry.ext.conceptUriBase } : {}),
+            ...(entry.ext.endpoint ? { endpoint: entry.ext.endpoint } : {}),
             ...(entry.ext.noteTypes ? { noteTypes: entry.ext.noteTypes } : {}),
             ...(entry.ext.write ? { write: { url: entry.ext.write.url, keySetting: entry.ext.write.keySetting } } : {})
           },

@@ -1,0 +1,4 @@
+
+{ "head": { "link": [], "vars": ["a", "b"] },
+  "results": { "distinct": false, "ordered": true, "bindings": [
+    { "a": { "type": "uri", "value": "http://eurovoc.europa.eu/524" }} ] } }

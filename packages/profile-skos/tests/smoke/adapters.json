@@ -1,12 +1,13 @@
 {
-  "about": "Known answers for the SKOS profile's Skosmos and KB adapters against the live services: three Skosmos installations (Finto's YSO, UNESCO's own UNESCO Thesaurus, FAO's AGROVOC) and id.kb.se's Svenska ämnesord. Run with: npm run smoke:skos-adapters. Each case calls one tool through MCP and checks which concept comes back. Answers confirmed live on 2026-12-07.",
+  "about": "Known answers for the SKOS profile's Skosmos and KB adapters against the live services: three Skosmos installations (Finto's YSO, UNESCO's own UNESCO Thesaurus, FAO's AGROVOC), id.kb.se's Svenska ämnesord, and EuroVoc over the EU Publications Office's SPARQL endpoint. Run with: npm run smoke:skos-adapters. Each case calls one tool through MCP and checks which concept comes back. Answers confirmed live on 2026-12-07.",
   "vocabularies": [
     { "id": "yso", "baseUrl": "https://api.finto.fi/rest/v1/yso/", "ext": { "adapter": "skosmos", "conceptUriBase": "http://www.yso.fi/onto/yso/", "defaultLang": "en" } },
     { "id": "sao", "baseUrl": "https://id.kb.se/term/sao", "ext": { "adapter": "kb" } },
     { "id": "unesco", "baseUrl": "https://vocabularies.unesco.org/rest/v1/unesco/", "ext": { "adapter": "skosmos", "conceptUriBase": "http://vocabularies.unesco.org/thesaurus/", "defaultLang": "en" } },
-    { "id": "agrovoc", "baseUrl": "https://agrovoc.fao.org/browse/rest/v1/agrovoc/", "ext": { "adapter": "skosmos", "conceptUriBase": "http://aims.fao.org/aos/agrovoc/", "defaultLang": "en" } }
+    { "id": "agrovoc", "baseUrl": "https://agrovoc.fao.org/browse/rest/v1/agrovoc/", "ext": { "adapter": "skosmos", "conceptUriBase": "http://aims.fao.org/aos/agrovoc/", "defaultLang": "en" } },
+    { "id": "eurovoc", "baseUrl": "http://eurovoc.europa.eu/100141", "ext": { "adapter": "sparql", "endpoint": "https://publications.europa.eu/webapi/rdf/sparql", "conceptUriBase": "http://eurovoc.europa.eu/", "defaultLang": "sv" } }
   ],
-  "allowedDomains": "api.finto.fi,id.kb.se,vocabularies.unesco.org,agrovoc.fao.org",
+  "allowedDomains": "api.finto.fi,id.kb.se,vocabularies.unesco.org,agrovoc.fao.org,publications.europa.eu",
   "cases": [
     { "name": "yso scheme info", "tool": "vocab_scheme_info", "args": { "vocab": "yso" }, "expect": { "jsonPath": "scheme.title", "equals": "YSO - General Finnish ontology" } },
     { "name": "yso search on a Finnish alternative label", "tool": "vocab_search_concepts", "args": { "vocab": "yso", "query": "massadata" }, "expect": { "jsonPath": "concepts", "containsId": "p27202" } },
@@ -55,6 +56,18 @@
     { "unlisted": true, "name": "unesco by address concept by URI", "tool": "vocab_get_concept", "args": { "vocab": "https://vocabularies.unesco.org/rest/v1/unesco/", "id": "http://vocabularies.unesco.org/thesaurus/concept2730" }, "expect": { "jsonPath": "concept.prefLabel", "equals": "Library automation" } },
     { "unlisted": true, "name": "agrovoc by address broader", "tool": "vocab_broader", "args": { "vocab": "https://agrovoc.fao.org/browse/rest/v1/agrovoc/", "id": "http://aims.fao.org/aos/agrovoc/c_12332" }, "expect": { "jsonPath": "concepts", "containsId": "http://aims.fao.org/aos/agrovoc/c_1474" } },
     { "unlisted": true, "name": "agrovoc by address another vocabulary's concept", "tool": "vocab_get_concept", "args": { "vocab": "https://agrovoc.fao.org/browse/rest/v1/agrovoc/", "id": "http://vocabularies.unesco.org/thesaurus/concept2730" }, "expect": { "isError": true, "textContains": "No concept with id" } },
-    { "unlisted": true, "name": "agrovoc by address short id", "tool": "vocab_get_concept", "args": { "vocab": "https://agrovoc.fao.org/browse/rest/v1/agrovoc/", "id": "c_12332" }, "expect": { "isError": true, "textContains": "full URI" } }
+    { "unlisted": true, "name": "agrovoc by address short id", "tool": "vocab_get_concept", "args": { "vocab": "https://agrovoc.fao.org/browse/rest/v1/agrovoc/", "id": "c_12332" }, "expect": { "isError": true, "textContains": "full URI" } },
+
+    { "name": "eurovoc scheme info", "tool": "vocab_scheme_info", "args": { "vocab": "eurovoc" }, "expect": { "jsonPath": "scheme.title", "equals": "EuroVoc" } },
+    { "name": "eurovoc search in Swedish", "tool": "vocab_search_concepts", "args": { "vocab": "eurovoc", "query": "stordata" }, "expect": { "jsonPath": "concepts", "firstId": "c_bf1e2c81" } },
+    { "name": "eurovoc search on an English label", "tool": "vocab_search_concepts", "args": { "vocab": "eurovoc", "query": "big data" }, "expect": { "jsonPath": "concepts", "firstId": "c_bf1e2c81" } },
+    { "name": "eurovoc suggest", "tool": "vocab_suggest", "args": { "vocab": "eurovoc", "prefix": "stordat" }, "expect": { "jsonPath": "concepts", "firstId": "c_bf1e2c81" } },
+    { "name": "eurovoc concept in Swedish", "tool": "vocab_get_concept", "args": { "vocab": "eurovoc", "id": "c_bf1e2c81" }, "expect": { "jsonPath": "concept.prefLabel", "equals": "stordata" } },
+    { "name": "eurovoc concept path", "tool": "vocab_get_concept", "args": { "vocab": "eurovoc", "id": "6062" }, "expect": { "jsonPath": "concept.path", "idsEqual": ["524", "6062"] } },
+    { "name": "eurovoc broader", "tool": "vocab_broader", "args": { "vocab": "eurovoc", "id": "c_bf1e2c81" }, "expect": { "jsonPath": "concepts", "containsId": "4488" } },
+    { "name": "eurovoc narrower read from broader", "tool": "vocab_narrower", "args": { "vocab": "eurovoc", "id": "4488" }, "expect": { "jsonPath": "concepts", "containsId": "c_bf1e2c81" } },
+    { "name": "eurovoc related", "tool": "vocab_related", "args": { "vocab": "eurovoc", "id": "c_bf1e2c81" }, "expect": { "jsonPath": "concepts", "containsId": "2629" } },
+    { "name": "eurovoc random concept", "tool": "vocab_random_concept", "args": { "vocab": "eurovoc" }, "expect": { "jsonPath": "concept.uri", "startsWith": "http://eurovoc.europa.eu/" } },
+    { "name": "eurovoc unknown concept", "tool": "vocab_get_concept", "args": { "vocab": "eurovoc", "id": "9999999999" }, "expect": { "isError": true, "textContains": "No concept with id" } }
   ]
 }

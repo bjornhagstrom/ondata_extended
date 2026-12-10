@@ -1,0 +1,18 @@
+
+{ "head": { "link": [], "vars": ["r", "l"] },
+  "results": { "distinct": false, "ordered": true, "bindings": [
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/4821" }	, "l": { "type": "literal", "xml:lang": "en", "value": "database" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/5595" }	, "l": { "type": "literal", "xml:lang": "en", "value": "personal data" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/6030" }	, "l": { "type": "literal", "xml:lang": "en", "value": "data collection" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/773" }	, "l": { "type": "literal", "xml:lang": "en", "value": "data recording" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/6019" }	, "l": { "type": "literal", "xml:lang": "en", "value": "coding" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/3024" }	, "l": { "type": "literal", "xml:lang": "en", "value": "information storage" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/c_7a168de0" }	, "l": { "type": "literal", "xml:lang": "en", "value": "spatial data" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/c_19e0c668" }	, "l": { "type": "literal", "xml:lang": "en", "value": "machine-readable data" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/51620" }	, "l": { "type": "literal", "xml:lang": "en", "value": "dataset" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/66901" }	, "l": { "type": "literal", "xml:lang": "en", "value": "data quality" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/c_2df9b142" }	, "l": { "type": "literal", "xml:lang": "en", "value": "data science" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/c_71f767f4" }	, "l": { "type": "literal", "xml:lang": "en", "value": "web analytics" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/c_782eaeb3" }	, "l": { "type": "literal", "xml:lang": "en", "value": "ontology" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/c_bf1e2c81" }	, "l": { "type": "literal", "xml:lang": "en", "value": "big data" }},
+    { "r": { "type": "uri", "value": "http://eurovoc.europa.eu/c_f7c1b2bd" }	, "l": { "type": "literal", "xml:lang": "en", "value": "dynamic data" }} ] } }

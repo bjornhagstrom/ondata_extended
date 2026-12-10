@@ -1,0 +1,7 @@
+
+{ "head": { "link": [], "vars": ["c", "p", "l", "pl"] },
+  "results": { "distinct": false, "ordered": true, "bindings": [
+    { "c": { "type": "uri", "value": "http://eurovoc.europa.eu/c_bf1e2c81" }	, "p": { "type": "uri", "value": "http://www.w3.org/2004/02/skos/core#prefLabel" }	, "l": { "type": "literal", "xml:lang": "sv", "value": "stordata" }	, "pl": { "type": "literal", "xml:lang": "en", "value": "big data" }},
+    { "c": { "type": "uri", "value": "http://eurovoc.europa.eu/c_bf1e2c81" }	, "p": { "type": "uri", "value": "http://www.w3.org/2004/02/skos/core#altLabel" }	, "l": { "type": "literal", "xml:lang": "sv", "value": "stordatasystem" }	, "pl": { "type": "literal", "xml:lang": "en", "value": "big data" }},
+    { "c": { "type": "uri", "value": "http://eurovoc.europa.eu/c_bf1e2c81" }	, "p": { "type": "uri", "value": "http://www.w3.org/2004/02/skos/core#altLabel" }	, "l": { "type": "literal", "xml:lang": "sv", "value": "stordataanalys" }	, "pl": { "type": "literal", "xml:lang": "en", "value": "big data" }},
+    { "c": { "type": "uri", "value": "http://eurovoc.europa.eu/c_bf1e2c81" }	, "p": { "type": "uri", "value": "http://www.w3.org/2004/02/skos/core#altLabel" }	, "l": { "type": "literal", "xml:lang": "sv", "value": "stordatateknik" }	, "pl": { "type": "literal", "xml:lang": "en", "value": "big data" }} ] } }

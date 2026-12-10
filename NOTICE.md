@@ -67,6 +67,13 @@ https://www.kb.se/for-bibliotekssektorn/tjanster-och-verktyg/arbeta-med-libris/a
 2026-12-07). The answers also hold labels from other vocabularies that the headings are mapped to (e.g. Library of
 Congress Subject Headings).
 
+The test recordings in `packages/profile-skos/tests/fixtures/sparql` are answers from the SPARQL endpoint of the
+**Publications Office of the European Union** (https://publications.europa.eu/webapi/rdf/sparql) for **EuroVoc**, the
+EU's multilingual thesaurus (http://eurovoc.europa.eu/100141), recorded unchanged as test input on 2026-12-07 and not
+part of the built servers; each `.meta.json` names its request. EuroVoc is published under the Commission's reuse
+policy (Commission Decision 2011/833/EU; "COM_REUSE" on https://data.europa.eu/data/datasets/eurovoc, read on
+2026-12-07), which allows reuse with the source acknowledged. Source: EuroVoc, Publications Office of the European Union.
+
 ## Third-party dependencies
 
 | Package | License | Copyright |
