@@ -29,6 +29,8 @@ A modular MCP server platform in TypeScript: a backend-agnostic **core** with pl
   at `/ecosystem/mcp`, a demo of TemaTres vocabularies (on vocabularyserver.com, a lunfardo lexicon at the
   University of Buenos Aires, and the project's own TemaTres test instance) public at `/tematres/mcp`, and the vocabulary service private at a secret path
   (`docs/DECISIONS.md`, 2026-11-15). On workers.dev.
+- `packages/snapshot-converter`: a Node tool (`npm run snapshot:convert`) that turns a published SKOS dump (Turtle or
+  N-Triples) into the NDJSON snapshot the SKOS profile reads; not part of any server (`docs/vocab-service.md`).
 
 Version: `0.1.0` for every package (`docs/DECISIONS.md`).
 

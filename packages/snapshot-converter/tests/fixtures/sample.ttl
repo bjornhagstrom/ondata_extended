@@ -1,0 +1,66 @@
+# A small vocabulary shaped like YSO's dump (written for the tests, not recorded): two schemes, a deprecated concept,
+# a blank node, links from one side only, top concepts named by the scheme, notes, mappings and dates.
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix dc: <http://purl.org/dc/elements/1.1/> .
+@prefix cc: <http://creativecommons.org/ns#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix v: <http://example.org/v/> .
+
+v: a skos:ConceptScheme ;
+    rdfs:label "Example vocabulary"@en, "Exempelvokabulär"@sv ;
+    dc:creator "Example Library"@en ;
+    dct:publisher <http://example.org/library> ;
+    cc:license <http://creativecommons.org/licenses/by/4.0/> ;
+    dct:modified "2026-12-08T00:00:00+00:00" ;
+    skos:hasTopConcept v:p1 .
+
+v:other a skos:ConceptScheme .
+
+v:p1 a skos:Concept ;
+    skos:inScheme v: ;
+    skos:prefLabel "objects"@en, "objekt"@sv, "esineet"@fi ;
+    skos:definition "Things one can <b>touch</b>."@en ;
+    dct:created "1990-01-01"^^xsd:date ;
+    dct:modified "2023-02-08"^^xsd:date .
+
+v:p2 a skos:Concept ;
+    skos:inScheme v: ;
+    skos:prefLabel "tools"@en, "verktyg"@sv, "redskap"@sv ;
+    skos:altLabel "implements"@en ;
+    skos:hiddenLabel "tols"@en ;
+    skos:broader v:p1 ;
+    skos:related v:p3 ;
+    skos:exactMatch <http://example.net/x/9> ;
+    skos:closeMatch <http://www.wikidata.org/entity/Q39546> ;
+    skos:scopeNote "Hand tools and machines."@en ;
+    skos:note "En anteckning."@sv .
+
+v:p3 a skos:Concept ;
+    skos:inScheme v: ;
+    skos:prefLabel "hammers"@en, "hammare"@sv ;
+    skos:broader v:p2, v:p9 ;
+    skos:narrower v:p4 .
+
+v:p4 a skos:Concept ;
+    skos:inScheme v: ;
+    skos:prefLabel "vasarat"@fi ;
+    skos:example "kirvesmiehen vasara"@fi .
+
+v:p9 a skos:Concept ;
+    skos:inScheme v: ;
+    owl:deprecated true ;
+    skos:prefLabel "old tools"@en .
+
+v:q1 a skos:Concept ;
+    skos:inScheme v:other ;
+    skos:prefLabel "elsewhere"@en .
+
+v:c1 a skos:Collection ;
+    skos:prefLabel "tools by material"@en ;
+    skos:member v:p2 .
+
+v:p2 skos:altLabel [ a <http://www.w3.org/2008/05/skos-xl#Label> ] .
+_:b1 skos:prefLabel "a blank concept"@en .

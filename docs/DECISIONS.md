@@ -1692,3 +1692,42 @@ format, 2026-12-07, kept locally).
   (checked to fail when the copy is dropped only after a failed parse), a late load ignored (checked to fail without
   the guard), and every line read (CRLF, blank lines, no final newline).
 
+## 2026-12-08: A converter from published SKOS dumps to the snapshot format
+
+The snapshot (2026-11-18) is NDJSON in our own format, so far written only from TemaTres's SKOS export. A pre-study of
+the formats of five vocabularies published elsewhere (YSO, Svenska ämnesord, AGROVOC, UNESCO, EuroVoc; 2026-12-07,
+kept locally) found four different formats and packagings, two that a Worker could parse at all, and parse cost and
+memory that belong outside the Worker. Its recommendation: convert, outside the Worker; NDJSON stays the only format
+the snapshot wrapper reads.
+
+- **Decision**: a new package, `packages/snapshot-converter`, run in Node on the server that serves the file
+  (`npm run snapshot:convert`). Turtle and N-Triples in (`.gz` too), NDJSON out, read with N3 (MIT, streaming).
+  N3 is a dependency of this package only; it is not imported by any profile, host or Worker bundle.
+- **What it writes**: per concept (typed `skos:Concept`, in the scheme named with `--scheme`, or the only scheme),
+  labels and notes by language, broader, narrower and related filled from both sides and kept to concepts in the file
+  (a link to a deprecated or foreign concept is dropped and counted), mappings, `topConceptOf` (also from the scheme's
+  `hasTopConcept`), `inScheme`, created and modified. Left out: deprecated concepts (`owl:deprecated true`), concepts
+  of other schemes, concepts the profile could not read (no preferred label, or a URI that is not http(s); links to
+  them are dropped too), blank nodes (SKOS-XL labels), collections. A second preferred label in one language becomes an
+  alternative label. `--lang` keeps the chosen languages (and text without a language); a concept with no preferred
+  label in them keeps all of its own, so it still has a line.
+- **Beside it** `<file>.meta.json`: source (a URL without user, password, query or fragment; a local file by its
+  name only, as the file may be served), time, the source's ETag and Last-Modified, the scheme's title, licence,
+  rights, creators and publishers, and an operator's `--license` and `--attribution`. Both files are written under a
+  temporary name and renamed. Run again with the same options (recorded in the meta file) and the same converter,
+  it asks a URL conditionally and writes nothing on 304; other options ask for the whole file.
+- **Outbound traffic**: Node's fetch with its own user agent, not the core's HTTP client (rule 6): the converter is an
+  operator's tool on our server, not part of an MCP server, its source is set by the operator, and the core client's
+  32 MB in-memory read does not fit dumps (as `scripts/build-ckan-ecosystem-index.mjs`). A cap of 512 MB applies,
+  counted after unpacking; a refused answer's body is cancelled, and a parse error stops the read.
+- **Proof with YSO** (its Turtle dump read once from api.finto.fi on 2026-12-08, not kept in the repository):
+  781,241 triples to 31,574 concepts in 0.9 s, peak RSS about 450 MB, NDJSON 21 MB (19 MB with `--lang sv,en`).
+  The count matches Finto's statistics (33,321 concepts, 1,747 deprecated); the three top concepts match Finto's
+  `topConcepts`; for three concepts the Swedish label, broader and narrower concepts match Finto's REST answers; the
+  profile's `parseSnapshot` reads all 31,574 in 114 ms and holds 67 MB. The licence (CC BY 4.0) is in the dump.
+- **Not done**: RDF/XML (EuroVoc's dump) and zip archives; SKOS-XL labels; a schedule on the server; publishing
+  any converted file (a decision per source; the licence's terms, such as attribution, go with the file);
+  a Skosmos vocabulary without a URI base cannot use a snapshot yet (entry of 2026-12-07).
+- **Tests**: converter.test.ts (23), with a Turtle sample written for the tests and its N-Triples twin, and the
+  built command line run in a child process.
+

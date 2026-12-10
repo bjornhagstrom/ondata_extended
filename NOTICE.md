@@ -88,4 +88,18 @@ policy (Commission Decision 2011/833/EU; "COM_REUSE" on https://data.europa.eu/d
 | domhandler, domutils, domelementtype, css-select, css-what, cheerio-select, entities, nth-check | BSD-2-Clause | Copyright (c) Felix Böhm |
 | boolbase | ISC | Felix Böhm |
 
+Used only by the snapshot converter (`packages/snapshot-converter`, a Node tool run on our own server; not part of
+the built servers):
+
+| Package | License | Copyright |
+|---|---|---|
+| n3 | MIT | Copyright ©2012–present N3.js contributors |
+| buffer, safe-buffer | MIT | Copyright (c) Feross Aboukhadijeh, and other contributors |
+| readable-stream, string_decoder | MIT | Copyright Node.js contributors |
+| events | MIT | Copyright Joyent, Inc. and other Node contributors |
+| process | MIT | Copyright (c) 2013 Roman Shtylman |
+| abort-controller, event-target-shim | MIT | Copyright (c) 2017, 2015 Toru Nagashima |
+| base64-js | MIT | Copyright (c) 2014 Jameson Little |
+| ieee754 | BSD-3-Clause | Copyright 2008 Fair Oaks Labs, Inc. |
+
 Development dependencies (TypeScript, Vitest, esbuild, Wrangler) are not distributed.

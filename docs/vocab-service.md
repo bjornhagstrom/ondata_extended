@@ -39,6 +39,13 @@ scripts/smoke-vocab.mjs`. The rest of this page describes the one-service Worker
 - A vocabulary with a snapshot (`snapshotUrl`, an NDJSON file on its server) is answered from memory and revalidated
   at most once a minute with a conditional request; what the snapshot cannot answer goes to the server
   (`docs/DECISIONS.md`, 2026-11-18). Note that the core's cache does nothing on a `*.workers.dev` host.
+  A snapshot of a vocabulary published elsewhere as a Turtle or N-Triples dump is made with the converter, on the
+  server that will serve the file (not in the Worker):
+  `npm run snapshot:convert -- --source <dump file or URL> --out <file.ndjson> --scheme <scheme URI> [--lang sv,en] [--license <text>]`.
+  It writes `<file.ndjson>` and `<file.ndjson>.meta.json` (source, time, the source's ETag and Last-Modified, the
+  scheme's title, licence and creators), each under a temporary name first; run again with the same options, it asks
+  the source conditionally and writes nothing on 304 (other options, or `--force`, ask for the whole file). Serving
+  another party's file is publishing it: check its licence first.
 - Answers are cached (except `vocab_random_concept`'s pick, which must differ on every call); responses are capped in size, and a large JSON answer is shortened with a note rather than
   cut mid-value.
 - No access control: anyone with the URL can call it. What it serves is public vocabulary content, and the
