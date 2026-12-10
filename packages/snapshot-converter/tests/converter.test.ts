@@ -1,24 +1,55 @@
 /**
  * The snapshot converter: triples to the NDJSON lines the SKOS profile reads (checked by the profile's own parser),
- * Turtle and N-Triples alike, the files written whole, and the source asked conditionally.
+ * Turtle, N-Triples and RDF/XML alike, from a file, a zip archive or a URL, the files written whole, and the source
+ * asked conditionally.
  */
 
 import { describe, it, expect, afterAll, beforeAll, beforeEach } from "vitest";
 import { createReadStream, readFileSync, readdirSync, mkdtempSync, existsSync, statSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { Readable } from "node:stream";
 import { build } from "esbuild";
-import { gzipSync } from "node:zlib";
+import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SkosCollector, convert, readInto, formatOf, metaPathOf, openSource, shownSource, type SnapshotLine } from "../src/index.js";
+import { SkosCollector, convert, readInto, formatOf, metaPathOf, openSource, shownSource, type Format, type SnapshotLine } from "../src/index.js";
 import { parseSnapshot } from "../../profile-skos/src/snapshot.js";
 
 const FIX = join(import.meta.dirname, "fixtures");
 const V = "http://example.org/v/";
 const TTL = join(FIX, "sample.ttl");
 const NT = join(FIX, "sample.nt");
+const RDF = join(FIX, "sample.rdf");
 
-async function collect(file: string, format: "turtle" | "ntriples" = "turtle"): Promise<SkosCollector> {
+/** A zip archive (stored or deflated entries, optionally flagged as encrypted), as a zip tool writes it. */
+function zipOf(entries: { name: string; data: Buffer; store?: boolean; flags?: number }[]): Buffer {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const e of entries) {
+    const name = Buffer.from(e.name, "utf8");
+    const body = e.store ? e.data : deflateRawSync(e.data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(e.flags ?? 0, 6);
+    local.writeUInt16LE(e.store ? 0 : 8, 8); local.writeUInt32LE(crc32(e.data), 14);
+    local.writeUInt32LE(body.length, 18); local.writeUInt32LE(e.data.length, 22); local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(e.flags ?? 0, 8); central.writeUInt16LE(e.store ? 0 : 8, 10); central.writeUInt32LE(crc32(e.data), 16);
+    central.writeUInt32LE(body.length, 20); central.writeUInt32LE(e.data.length, 24); central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, name, body);
+    centrals.push(central, name);
+    offset += 30 + name.length + body.length;
+  }
+  const dirSize = centrals.reduce((n, b) => n + b.length, 0);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(dirSize, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, ...centrals, end]);
+}
+
+async function collect(file: string, format: Format = "turtle"): Promise<SkosCollector> {
   const c = new SkosCollector();
   await readInto(c, createReadStream(file), format);
   return c;
@@ -122,6 +153,47 @@ describe("from triples to snapshot lines", () => {
     expect((await collect(NT, "ntriples")).build({ scheme: V })).toEqual((await collect(TTL)).build({ scheme: V }));
   });
 
+  it("reads RDF/XML into the same lines as Turtle", async () => {
+    const xml = new SkosCollector();
+    expect(await readInto(xml, createReadStream(RDF), "rdfxml")).toBe(54); // as many triples as sample.ttl
+    expect(xml.build({ scheme: V })).toEqual((await collect(TTL)).build({ scheme: V }));
+  });
+
+  it("resolves relative IRIs against the base it is given, and fails on them without one", async () => {
+    const xml = (about: string) => `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:skos="http://www.w3.org/2004/02/skos/core#"><skos:Concept rdf:about="${about}"><skos:prefLabel xml:lang="en">a</skos:prefLabel></skos:Concept></rdf:RDF>`;
+    const based = new SkosCollector();
+    await readInto(based, Readable.from([xml("c/1")]), "rdfxml", "https://dumps.example/v/dump.rdf");
+    expect(based.build({}).lines.map((l) => l.uri)).toEqual(["https://dumps.example/v/c/1"]);
+    await expect(readInto(new SkosCollector(), Readable.from([xml("c/1")]), "rdfxml")).rejects.toThrow(/relative IRI/);
+  });
+
+  it("fails on RDF/XML cut short, and on a file in another encoding than UTF-8", async () => {
+    const NS = `xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:skos="http://www.w3.org/2004/02/skos/core#"`;
+    const cut = `<rdf:RDF ${NS}><skos:Concept rdf:about="http://x.example/1"><skos:prefLabel xml:lang="en">a</skos:prefLabel></skos:Concept><skos:Concept rdf:about="http://x.example/2">`;
+    await expect(readInto(new SkosCollector(), Readable.from([cut]), "rdfxml")).rejects.toThrow();
+    const latin1 = Buffer.from(`<?xml version="1.0" encoding="ISO-8859-1"?><rdf:RDF ${NS}><skos:Concept rdf:about="http://x.example/1"><skos:prefLabel xml:lang="sv">vokabulär</skos:prefLabel></skos:Concept></rdf:RDF>`, "latin1");
+    await expect(readInto(new SkosCollector(), Readable.from([latin1]), "rdfxml")).rejects.toThrow(/ISO-8859-1; only UTF-8/);
+    const utf8 = Buffer.from(latin1.toString("latin1").replace("ISO-8859-1", "UTF-8"));
+    expect(await readInto(new SkosCollector(), Readable.from([utf8]), "rdfxml")).toBe(2);
+  });
+
+  it("keeps a character whole when a chunk of RDF/XML ends inside it", async () => {
+    const doc = Buffer.from(`<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:skos="http://www.w3.org/2004/02/skos/core#"><skos:Concept rdf:about="http://x.example/1"><skos:prefLabel xml:lang="sv">Exempelvokabulär</skos:prefLabel></skos:Concept></rdf:RDF>`);
+    const split = doc.indexOf(Buffer.from("ä")) + 1; // between the two bytes of "ä"
+    const c = new SkosCollector();
+    await readInto(c, Readable.from([doc.subarray(0, split), doc.subarray(split)], { objectMode: false }), "rdfxml");
+    expect(c.build({}).lines[0]!.prefLabel).toEqual({ sv: "Exempelvokabulär" });
+  });
+
+  it("never reads an external XML entity, and expands an internal one a single level", async () => {
+    const head = `<?xml version="1.0"?><!DOCTYPE rdf:RDF [ <!ENTITY a "AAAA"> <!ENTITY b "&a;&a;&a;&a;"> <!ENTITY ext SYSTEM "file://${TTL}"> ]>`;
+    const doc = (label: string) => `${head}<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:skos="http://www.w3.org/2004/02/skos/core#"><skos:Concept rdf:about="http://x.example/1"><skos:prefLabel xml:lang="en">${label}</skos:prefLabel></skos:Concept></rdf:RDF>`;
+    const c = new SkosCollector();
+    await readInto(c, Readable.from([doc("&b;")]), "rdfxml");
+    expect(c.build({}).lines[0]!.prefLabel).toEqual({ en: "&a;&a;&a;&a;" });
+    await expect(readInto(new SkosCollector(), Readable.from([doc("x&ext;y")]), "rdfxml")).rejects.toThrow(/entity/);
+  });
+
   it("writes what the profile's own parser reads in full", async () => {
     const { lines } = (await collect(TTL)).build({ scheme: V });
     const s = parseSnapshot(lines.map((l) => JSON.stringify(l)).join("\n"))!;
@@ -137,6 +209,8 @@ describe("from triples to snapshot lines", () => {
 
   it("fails on data that is not the format it was told", async () => {
     await expect(collect(join(FIX, "sample.ttl"), "ntriples")).rejects.toThrow();
+    await expect(collect(join(FIX, "sample.ttl"), "rdfxml")).rejects.toThrow();
+    await expect(collect(RDF, "turtle")).rejects.toThrow();
   });
 });
 
@@ -144,7 +218,11 @@ describe("files and sources", () => {
   it("tells the format from the name", () => {
     expect(formatOf("https://x.example/yso-skos.ttl?x=1")).toBe("turtle");
     expect(formatOf("dump.nt.gz")).toBe("ntriples");
-    expect(formatOf("dump.rdf")).toBeUndefined();
+    expect(formatOf("dump.rdf")).toBe("rdfxml");
+    expect(formatOf("eurovoc_in_skos_core_concepts.xml")).toBe("rdfxml");
+    expect(formatOf("dump.owl.gz")).toBe("rdfxml");
+    expect(formatOf("dump.json")).toBeUndefined();
+    expect(formatOf("dump.zip")).toBeUndefined();
   });
 
   it("writes the snapshot and its meta file whole, leaving no temporary file", async () => {
@@ -159,10 +237,10 @@ describe("files and sources", () => {
     expect(meta.scheme.uri).toBe(V);
   });
 
-  it("refuses an unknown format, a zip archive and data without concepts, and writes nothing", async () => {
+  it("refuses an unknown format, --entry without a zip archive and data without concepts, and writes nothing", async () => {
     const out = join(dir, "v.ndjson");
-    await expect(convert({ source: join(dir, "x.rdf"), out })).rejects.toThrow(/--format/);
-    await expect(convert({ source: join(dir, "x.zip"), out, format: "turtle" })).rejects.toThrow(/zip/);
+    await expect(convert({ source: join(dir, "x.json"), out })).rejects.toThrow(/--format/);
+    await expect(convert({ source: TTL, out, entry: "a.ttl" })).rejects.toThrow(/--entry is for a zip/);
     const empty = join(dir, "empty.ttl");
     writeFileSync(empty, "<http://a.example/s> <http://a.example/p> <http://a.example/o> .\n");
     await expect(convert({ source: empty, out })).rejects.toThrow(/No concepts/);
@@ -265,7 +343,39 @@ describe("files and sources", () => {
     await expect(openSource("https://dumps.example/v.ttl", {}, long, 1000)).rejects.toThrow(/larger than 1000 bytes/);
   });
 
-  it("asks whole when the snapshot itself is gone, and fails on an error status or a zip answer", async () => {
+  it("resolves relative IRIs against the URL that answered, without its query, so a key in it is never written", async () => {
+    const xml = `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:skos="http://www.w3.org/2004/02/skos/core#"><skos:ConceptScheme rdf:about=""/><skos:Concept rdf:about="#c1"><skos:inScheme rdf:resource=""/><skos:prefLabel xml:lang="en">a</skos:prefLabel></skos:Concept></rdf:RDF>`;
+    const ttl = `@prefix skos: <http://www.w3.org/2004/02/skos/core#> . <> a skos:ConceptScheme . <#c1> a skos:Concept ; skos:inScheme <> ; skos:prefLabel "a"@en .`;
+    for (const [name, body] of [["d.rdf", xml], ["d.ttl", ttl]] as const) {
+      const answered = `https://mirror.example/dumps/${name}?key=s`;
+      const fetchImpl = (async () => {
+        const r = new Response(body, { status: 200 });
+        Object.defineProperty(r, "url", { value: answered }); // as after a redirect
+        return r;
+      }) as typeof fetch;
+      const out = join(dir, `${name}.ndjson`);
+      const r = await convert({ source: `https://dumps.example/${name}?key=s`, out, fetchImpl });
+      expect(r.changed && r.result.counts.concepts).toBe(1);
+      expect(JSON.parse(readFileSync(out, "utf8")).uri).toBe(`https://mirror.example/dumps/${name}#c1`);
+      expect(readFileSync(out, "utf8") + readFileSync(metaPathOf(out), "utf8")).not.toContain("key=s");
+    }
+  });
+
+  it("cancels the download when it fails partway: an unknown format, the cap, a parse error", async () => {
+    let cancelled = 0;
+    const endless = (async () => new Response(new ReadableStream({
+      pull(c) { c.enqueue(new TextEncoder().encode("<http://a.example/s> <http://a.example/p> <http://a.example/o> .\n")); },
+      cancel() { cancelled++; }
+    }), { status: 200 })) as typeof fetch;
+    const out = join(dir, "v.ndjson");
+    await expect(convert({ source: "https://dumps.example/download", out, fetchImpl: endless })).rejects.toThrow(/--format/);
+    await expect(convert({ source: "https://dumps.example/v.nt", out, fetchImpl: endless, maxBytes: 10_000 })).rejects.toThrow(/larger than/);
+    await expect(convert({ source: "https://dumps.example/v.rdf", out, fetchImpl: endless })).rejects.toThrow();
+    for (let i = 0; i < 100 && cancelled < 3; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(cancelled).toBe(3);
+  });
+
+  it("asks whole when the snapshot itself is gone, and fails on an error status", async () => {
     const out = join(dir, "v.ndjson");
     writeFileSync(metaPathOf(out), JSON.stringify({ sourceEtag: '"e1"' }));
     const sent: Headers[] = [];
@@ -274,8 +384,137 @@ describe("files and sources", () => {
     expect(sent[0].get("if-none-match")).toBeNull();
     const down = (async () => new Response("no", { status: 503 })) as typeof fetch;
     await expect(openSource("https://dumps.example/v.ttl", {}, down)).rejects.toThrow(/HTTP 503/);
-    const zip = (async () => new Response("PK", { status: 200, headers: { "content-type": "application/zip" } })) as typeof fetch;
-    await expect(openSource("https://dumps.example/v.ttl", {}, zip)).rejects.toThrow(/zip/);
+  });
+});
+
+describe("zip archives", () => {
+  const rdf = () => readFileSync(RDF);
+  const temporary = () => readdirSync(tmpdir()).filter((n) => n.startsWith("snapshot-zip-")).length;
+  /** The removal follows the stream's close and is not awaited; wait for it, up to a second. */
+  async function removed(before: number): Promise<void> {
+    for (let i = 0; i < 100 && temporary() !== before; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(temporary()).toBe(before);
+  }
+
+  it("reads the only RDF file of an archive, deflated or stored, beside other files and directories", async () => {
+    for (const store of [false, true]) {
+      const zip = join(dir, `v-${store}.zip`);
+      writeFileSync(zip, zipOf([
+        { name: "README.txt", data: Buffer.from("read me") }, { name: "data/", data: Buffer.alloc(0), store: true },
+        { name: "data/v.rdf", data: rdf(), store }, { name: "data/._v.rdf", data: Buffer.from("fork") }, { name: "__MACOSX/data/v.rdf", data: Buffer.from("fork") }
+      ]));
+      const out = join(dir, `v-${store}.ndjson`);
+      const r = await convert({ source: zip, out, scheme: V });
+      expect(r.changed && r.result.counts.concepts).toBe(4);
+      expect(readFileSync(out, "utf8")).toBe(readFileSync(join(dir, "v-false.ndjson"), "utf8"));
+      expect(JSON.parse(readFileSync(metaPathOf(out), "utf8"))).toMatchObject({ source: `v-${store}.zip`, entry: "data/v.rdf" });
+    }
+  });
+
+  it("asks for --entry when the archive has several RDF files, or none it knows, and then reads the one named", async () => {
+    const zip = join(dir, "two.zip");
+    writeFileSync(zip, zipOf([{ name: "v.rdf", data: rdf() }, { name: "v.ttl", data: readFileSync(TTL) }, { name: "v.data", data: rdf() }]));
+    const out = join(dir, "v.ndjson");
+    await expect(convert({ source: zip, out, scheme: V })).rejects.toThrow(/2 RDF files.*--entry/);
+    await expect(convert({ source: zip, out, scheme: V, entry: "nope.rdf" })).rejects.toThrow(/no entry "nope.rdf"/);
+    expect((await convert({ source: zip, out, scheme: V, entry: "v.ttl" })).changed).toBe(true);
+    await expect(convert({ source: zip, out, scheme: V, entry: "v.data" })).rejects.toThrow(/--format/);
+    expect((await convert({ source: zip, out, scheme: V, entry: "v.data", format: "rdfxml" })).changed).toBe(true);
+    const none = join(dir, "none.zip");
+    writeFileSync(none, zipOf([{ name: "v.data", data: rdf() }]));
+    await expect(convert({ source: none, out, scheme: V })).rejects.toThrow(/no RDF file.*v\.data/);
+  });
+
+  it("unpacks a .gz entry", async () => {
+    const zip = join(dir, "gz.zip");
+    writeFileSync(zip, zipOf([{ name: "v.ttl.gz", data: gzipSync(readFileSync(TTL)), store: true }]));
+    const r = await convert({ source: zip, out: join(dir, "v.ndjson"), scheme: V });
+    expect(r.changed && r.result.counts.concepts).toBe(4);
+  });
+
+  it("caps the unpacked size of an entry, whatever size the archive declares", async () => {
+    const big = Buffer.concat([rdf(), Buffer.from(`<!-- ${"x".repeat(50_000)} -->`)]);
+    const zip = join(dir, "big.zip");
+    writeFileSync(zip, zipOf([{ name: "v.rdf", data: big }]));
+    expect(statSync(zip).size).toBeLessThan(5_000);
+    await expect(convert({ source: zip, out: join(dir, "v.ndjson"), scheme: V, maxBytes: 10_000 })).rejects.toThrow(/larger than 10000 bytes/);
+    // An archive that understates the unpacked size is still stopped at the cap.
+    const lying = zipOf([{ name: "v.rdf", data: big }]);
+    const at = lying.length - 22 - 46 - "v.rdf".length; // the central directory entry
+    lying.writeUInt32LE(100, at + 24);
+    writeFileSync(zip, lying);
+    await expect(convert({ source: zip, out: join(dir, "v.ndjson"), scheme: V, maxBytes: 10_000 })).rejects.toThrow(/larger than 10000 bytes/);
+    expect(existsSync(join(dir, "v.ndjson"))).toBe(false);
+  });
+
+  it("fails on an entry whose CRC-32 or size does not match the archive, stored or deflated", async () => {
+    const out = join(dir, "v.ndjson");
+    const zip = join(dir, "x.zip");
+    const stored = zipOf([{ name: "v.rdf", data: rdf(), store: true }]);
+    stored[30 + "v.rdf".length + rdf().indexOf(Buffer.from("objects"))] ^= 0x01; // "objects" becomes "nbjects"
+    writeFileSync(zip, stored);
+    await expect(convert({ source: zip, out, scheme: V })).rejects.toThrow(/damaged/);
+    const deflated = zipOf([{ name: "v.rdf", data: rdf() }]);
+    deflated.writeUInt32LE((deflated.readUInt32LE(deflated.length - 22 - 46 - "v.rdf".length + 16) ^ 1) >>> 0, deflated.length - 22 - 46 - "v.rdf".length + 16);
+    writeFileSync(zip, deflated);
+    await expect(convert({ source: zip, out, scheme: V })).rejects.toThrow(/damaged/);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("refuses an encrypted entry, another compression method, zip64 and a file that is not an archive", async () => {
+    const out = join(dir, "v.ndjson");
+    const zip = join(dir, "x.zip");
+    writeFileSync(zip, zipOf([{ name: "v.rdf", data: rdf(), flags: 1 }]));
+    await expect(convert({ source: zip, out })).rejects.toThrow(/encrypted/);
+    const other = zipOf([{ name: "v.rdf", data: rdf(), store: true }]);
+    other.writeUInt16LE(12, other.length - 22 - 46 - "v.rdf".length + 10); // bzip2
+    writeFileSync(zip, other);
+    await expect(convert({ source: zip, out })).rejects.toThrow(/method 12/);
+    const z64 = zipOf([{ name: "v.rdf", data: rdf() }]);
+    z64.writeUInt32LE(0xffffffff, z64.length - 22 + 16);
+    writeFileSync(zip, z64);
+    await expect(convert({ source: zip, out })).rejects.toThrow(/zip64/);
+    writeFileSync(zip, readFileSync(TTL));
+    await expect(convert({ source: zip, out })).rejects.toThrow(/Not a zip archive/);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("downloads an archive from a URL to a temporary file and removes it afterwards", async () => {
+    const before = temporary();
+    const body = zipOf([{ name: "dump.rdf", data: rdf() }]);
+    const sent: Headers[] = [];
+    const fetchImpl = (async (_u: string, init?: RequestInit) => {
+      sent.push(new Headers(init?.headers));
+      return new Response(new Uint8Array(body), { status: 200, headers: { "content-type": "application/zip", etag: '"z1"' } });
+    }) as typeof fetch;
+    const out = join(dir, "v.ndjson");
+    const r = await convert({ source: "https://dumps.example/download?id=7", out, scheme: V, fetchImpl });
+    expect(r.changed && r.result.counts.concepts).toBe(4);
+    expect(sent[0].get("accept")).toMatch(/application\/rdf\+xml/);
+    expect(JSON.parse(readFileSync(metaPathOf(out), "utf8"))).toMatchObject({ source: "https://dumps.example/download", entry: "dump.rdf", sourceEtag: '"z1"' });
+    await removed(before);
+    // A broken archive is removed too, and an archive over the cap is not kept on disk.
+    const broken = (async () => new Response("PK nothing", { status: 200, headers: { "content-type": "application/zip" } })) as typeof fetch;
+    await expect(convert({ source: "https://dumps.example/v.zip", out: join(dir, "b.ndjson"), scheme: V, fetchImpl: broken })).rejects.toThrow(/Not a zip archive/);
+    await expect(convert({ source: "https://dumps.example/v.zip", out: join(dir, "b.ndjson"), scheme: V, fetchImpl, maxBytes: 100 })).rejects.toThrow(/larger than 100 bytes/);
+    await removed(before);
+  });
+
+  it("asks whole again when the entry changed since the last run", async () => {
+    const sent: Headers[] = [];
+    const body = zipOf([{ name: "a.rdf", data: rdf() }, { name: "b.ttl", data: readFileSync(TTL) }]);
+    const fetchImpl = (async (_u: string, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      sent.push(h);
+      if (h.get("if-none-match") === '"z1"') return new Response(null, { status: 304 });
+      return new Response(new Uint8Array(body), { status: 200, headers: { etag: '"z1"' } });
+    }) as typeof fetch;
+    const out = join(dir, "v.ndjson");
+    const source = "https://dumps.example/v.zip";
+    await convert({ source, out, scheme: V, entry: "a.rdf", fetchImpl });
+    expect(await convert({ source, out, scheme: V, entry: "a.rdf", fetchImpl })).toEqual({ changed: false });
+    expect((await convert({ source, out, scheme: V, entry: "b.ttl", fetchImpl })).changed).toBe(true);
+    expect(sent[2].get("if-none-match")).toBeNull();
   });
 });
 
@@ -291,7 +530,7 @@ describe("the command line", () => {
 
   it("exits 2 on bad arguments, 1 on an error and 0 when written, with the licence warning only when none is known", () => {
     expect(run().status).toBe(2);
-    expect(run("--source", TTL, "--out", join(dir, "v.ndjson"), "--format", "rdfxml").status).toBe(2);
+    expect(run("--source", TTL, "--out", join(dir, "v.ndjson"), "--format", "xml").status).toBe(2);
     expect(run("--source", TTL, "--out", join(dir, "v.ndjson"), "--bogus").status).toBe(2);
     const failed = run("--source", TTL, "--out", join(dir, "v.ndjson")); // two schemes, none named
     expect(failed.status).toBe(1);
@@ -301,6 +540,15 @@ describe("the command line", () => {
     expect(ok.stdout).toMatch(/"concepts":4/);
     expect(ok.stderr).toBe(""); // the sample names its licence
     expect(JSON.parse(readFileSync(metaPathOf(join(dir, "v.ndjson")), "utf8")).languages).toEqual(["sv", "en"]);
+  });
+
+  it("reads one entry of a zip archive as RDF/XML when told", () => {
+    const zip = join(dir, "v.zip");
+    writeFileSync(zip, zipOf([{ name: "v.data", data: readFileSync(RDF) }]));
+    const ok = run("--source", zip, "--entry", "v.data", "--format", "rdfxml", "--out", join(dir, "v.ndjson"), "--scheme", V);
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toMatch(/"concepts":4/);
+    expect(JSON.parse(readFileSync(metaPathOf(join(dir, "v.ndjson")), "utf8"))).toMatchObject({ entry: "v.data", options: { entry: "v.data", format: "rdfxml" } });
   });
 });
 

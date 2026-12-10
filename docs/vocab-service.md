@@ -39,9 +39,11 @@ scripts/smoke-vocab.mjs`. The rest of this page describes the one-service Worker
 - A vocabulary with a snapshot (`snapshotUrl`, an NDJSON file on its server) is answered from memory and revalidated
   at most once a minute with a conditional request; what the snapshot cannot answer goes to the server
   (`docs/DECISIONS.md`, 2026-11-18). Note that the core's cache does nothing on a `*.workers.dev` host.
-  A snapshot of a vocabulary published elsewhere as a Turtle or N-Triples dump is made with the converter, on the
-  server that will serve the file (not in the Worker):
+  A snapshot of a vocabulary published elsewhere as a Turtle, N-Triples or RDF/XML dump (also gzipped or in a zip
+  archive) is made with the converter, on the server that will serve the file (not in the Worker):
   `npm run snapshot:convert -- --source <dump file or URL> --out <file.ndjson> --scheme <scheme URI> [--lang sv,en] [--license <text>]`.
+  The format follows from the name (`.ttl`, `.nt`, `.rdf`, `.xml`, `.owl`), or `--format turtle|ntriples|rdfxml`; in
+  an archive with more than one RDF file, `--entry <name>` picks the one to read.
   It writes `<file.ndjson>` and `<file.ndjson>.meta.json` (source, time, the source's ETag and Last-Modified, the
   scheme's title, licence and creators), each under a temporary name first; run again with the same options, it asks
   the source conditionally and writes nothing on 304 (other options, or `--force`, ask for the whole file). Serving

@@ -1725,9 +1725,60 @@ the snapshot wrapper reads.
   The count matches Finto's statistics (33,321 concepts, 1,747 deprecated); the three top concepts match Finto's
   `topConcepts`; for three concepts the Swedish label, broader and narrower concepts match Finto's REST answers; the
   profile's `parseSnapshot` reads all 31,574 in 114 ms and holds 67 MB. The licence (CC BY 4.0) is in the dump.
-- **Not done**: RDF/XML (EuroVoc's dump) and zip archives; SKOS-XL labels; a schedule on the server; publishing
+- **Not done**: RDF/XML (EuroVoc's dump) and zip archives (done, entry below); SKOS-XL labels; a schedule on the server; publishing
   any converted file (a decision per source; the licence's terms, such as attribution, go with the file);
   a Skosmos vocabulary without a URI base cannot use a snapshot yet (entry of 2026-12-07).
 - **Tests**: converter.test.ts (23), with a Turtle sample written for the tests and its N-Triples twin, and the
   built command line run in a child process.
 
+## 2026-12-08: The snapshot converter reads RDF/XML and zip archives
+
+RDF/XML is the format most publishers of SKOS put out (EuroVoc, AGROVOC, UNESCO), and some of them only in a zip
+archive (EuroVoc). The converter of the entry above read Turtle and N-Triples only.
+
+- **Decision, RDF/XML**: read with rdfxml-streaming-parser 3.3.0 (MIT, streaming, the RDF/JS parser that Comunica
+  uses), pinned exactly, a dependency of the converter package only, like N3. Its new transitive packages are in
+  `NOTICE.md` (with `@types/node` and `undici-types`, until now development dependencies only, which two of them
+  declare); all are MIT or ISC, and every version was published more than two weeks before it was added. The
+  format follows from `.rdf`, `.xml` or `.owl`, or `--format rdfxml`.
+- **XML safety**: the parser never fetches an external entity (a reference to one is a parse error), and expands an
+  internal entity one level only, so a DOCTYPE cannot make the input grow exponentially (both tested). A long internal
+  entity repeated many times still grows the input linearly; the converter is an operator's tool run on sources the
+  operator chose, and a run that runs out of memory writes nothing. The parser never closes its XML reader, which
+  reports a document cut short only when closed; the converter closes it at the end of the input, so a cut file fails
+  instead of giving part of a snapshot (found in review; tested).
+- **Character decoding**: the stream is decoded as UTF-8 before the XML parser, which decodes each chunk by itself;
+  without it, a character split between two chunks became U+FFFD (found on the UNESCO dump, 27 concepts; tested). A
+  file whose XML declaration names another encoding (other than US-ASCII) is refused rather than misread.
+- **Relative IRIs**: for a URL source, the URL that answered (after redirects) is the base IRI for both parsers
+  (`xml:base` and `@base` in the file still win), without user, password, query and fragment: a key in the URL would
+  otherwise become part of every relative concept URI in the published snapshot (found in review; tested). A relative
+  IRI without a base (a local file) is an error in RDF/XML, and stays relative, so the concept is left out, in Turtle.
+  This changes the output of a Turtle dump with relative IRIs and no `@base`; the converter's version string is
+  unchanged, so a run against an unchanged source (304) keeps the old snapshot until `--force`.
+- **Decision, zip**: read with Node's own zlib, no zip library (`src/zip.ts`, about 120 lines): the central directory
+  names the entries, and the chosen entry is streamed through `inflateRaw`. Stored and deflated entries only; zip64,
+  encrypted entries and other methods are refused with a message. A zip from a URL is downloaded to a temporary
+  directory (at most the cap), because the directory is at the end of the file, and removed when the entry has been
+  read or has failed. The entry read is `--entry`, or the archive's only RDF file by its name (macOS resource forks,
+  `__MACOSX/` and `._name`, aside); the meta file names it, and a changed `--entry` or `--format` asks for the whole
+  file again. A `.gz` entry is unpacked too. The cap counts the unpacked bytes, whatever size the archive declares.
+  The entry's CRC-32 and size are checked at its end, so a damaged or cut archive fails (found in review; tested).
+- **Ending a failed read**: the cap and the unpackers now end what feeds them when they fail or are destroyed, so a
+  download is cancelled after an unknown format, the cap or a parse error (before, the body was only unpiped; found
+  in review; tested).
+- **Proof**: the UNESCO Thesaurus's RDF/XML dump (read once from vocabularies.unesco.org on 2026-12-08, not kept in the
+  repository): 99,700 triples to 4,500 concepts, byte for byte the same NDJSON as from its Turtle dump; the counts
+  (4,500 concepts, 585 top concepts) match its Skosmos REST statistics. YSO's Turtle dump packed by `zip -9`, by `zip`
+  from standard input (with data descriptors) and by macOS `ditto` (with a resource fork) gives byte for byte the same
+  NDJSON as the unpacked file. EuroVoc itself was not tried: its download page builds its links with script, and no
+  direct link to the dump was found.
+- **Not done**: SKOS-XL labels (EuroVoc's and AGROVOC's labels are SKOS-XL); zip64. RDF/XML is read more slowly than
+  Turtle (UNESCO: 0.2 s from the Turtle file, 5.5 s from the RDF/XML URL including the download), not measured apart.
+- **Tests**: converter.test.ts (39): RDF/XML equal to Turtle (54 triples each), a base IRI, the answering URL as base
+  without its key (RDF/XML and Turtle), entities, a document cut short, another encoding, a character split between
+  chunks, the format by name, a download cancelled on failure; a damaged entry (CRC-32, stored and deflated); zip archives stored and deflated, beside other files, directories and resource
+  forks, several RDF files and `--entry`, an unknown entry name with `--format`, a `.gz` entry, the unpacked size
+  capped even when the archive understates it, encrypted, other method, zip64 and not-an-archive refused, a zip from a
+  URL by content type with its temporary file removed (also on failure and over the cap), a changed entry asking whole,
+  and the command line with `--entry` and `--format rdfxml`.
