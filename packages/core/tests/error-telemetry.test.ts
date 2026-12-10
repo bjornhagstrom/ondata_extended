@@ -18,6 +18,11 @@ describe("summarizeToolError", () => {
     ["Upstream API error (403): Accès non autorisé: function not allowed\n→ hint", "upstream_http"],
     ["Upstream API error (409): query: canceling statement due to statement timeout", "upstream_http"],
     ["Upstream API error (400): Invalid URL in field url", "upstream_http"],
+    // The core's HTTP error names the standard phrase: counted by its status, not by the phrase's words.
+    ["HTTP 405 Method Not Allowed\n→ hint", "upstream_http"],
+    ['{"error":"HTTP 504 Gateway Timeout"}', "upstream_http"],
+    // An edge answering for an unreachable origin stays unreachable.
+    ["Network error: the upstream service could not be reached (HTTP 522)", "unreachable"],
     ["Could not fetch portal list from datashades.info:\nThe 'cache' field on 'RequestInitializerDict' is not implemented.", "other"]
   ])("classifies %j as %s", (text, kind) => {
     expect(summarizeToolError(text).error_kind).toBe(kind);

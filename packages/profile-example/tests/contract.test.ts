@@ -92,7 +92,7 @@ describe("akn_document", () => {
 
   it("maps 404 to the profile's error and other statuses to the core's", async () => {
     await expect(tool("akn_document").handler!(args, context(fakeHttp(() => response("", 404)).http))).rejects.toThrow(/File emendc\/01511402-em.akn.xml of ddl 60233/);
-    await expect(tool("akn_document").handler!(args, context(fakeHttp(() => ({ ...response("", 503), statusText: "Service Unavailable" })).http))).rejects.toThrow(/^HTTP 503 Service Unavailable$/);
+    await expect(tool("akn_document").handler!(args, context(fakeHttp(() => ({ ...response("", 503), statusText: "Back soon" })).http))).rejects.toThrow(/^HTTP 503 Service Unavailable$/);
   });
 });
 
