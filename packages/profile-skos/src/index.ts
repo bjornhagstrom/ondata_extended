@@ -1,8 +1,8 @@
 /**
  * The SKOS vocabulary profile. Tools are prefixed `vocab_` and speak SKOS; backends are
- * adapters (TemaTres and Skosmos; the backend's own words come from its adapter, `texts`).
+ * adapters (TemaTres, Skosmos and KB's id.kb.se; the backend's own words come from its adapter, `texts`).
  *
- * Nine reading tools (src/tools.ts), and three change tools where a vocabulary is writable and the deployment offers them (src/change-tools.ts), over an adapter per backend (TemaTres, Skosmos), optionally answered from a snapshot (src/snapshot.ts).
+ * Nine reading tools (src/tools.ts), and three change tools where a vocabulary is writable and the deployment offers them (src/change-tools.ts), over an adapter per backend (TemaTres, Skosmos, KB's id.kb.se), optionally answered from a snapshot (src/snapshot.ts).
  */
 
 import type { HostPolicy, InstanceEntry, Profile } from "@ondata-extended/profile-contract";

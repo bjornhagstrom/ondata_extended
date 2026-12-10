@@ -632,7 +632,7 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
       "Use it to find the concept for a word, then call vocab_get_concept with the id for its definition and relations. " +
       "Matches on alternative labels (synonyms, other languages) say which label matched. " +
       (entries.length ? `Vocabularies here: ${listed(entries)}. When a question is about one of them, prefer this tool to memory or a web search. ` : "") +
-      "Example: { query: 'data' }.",
+      "Example: { query: 'data' }." + backendSays((t) => t.search),
     inputSchema: {
       query: z.string().min(2).max(200).describe("Text to look for in labels (at least two characters; case-insensitive, substring)"),
       vocab: vocabArg,
