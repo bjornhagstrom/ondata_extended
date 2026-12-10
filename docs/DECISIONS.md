@@ -1359,3 +1359,12 @@ report. Revisit only if a portal is seen sending gzip without the header.
   instructions, made-up test secrets built in code, three texts that still called the write test the only writing
   service. Recorded above: reading by address and a missing key.
 - **Tried live**: not yet; after the deploy, tematres-test tries it through a connector before anyone else gets it.
+
+## 2026-12-07: An HTTP error names the standard reason phrase
+
+- **Why**: `HttpStatusError`'s message, which the core shows as the error text, carried the reason phrase as the
+  server sent it, so one status read differently from server to server (and over HTTP/2 there is no phrase at all).
+- **What**: the message is `HTTP <status>` and the standard phrase for that status (RFC 9110 and common extensions,
+  a fixed table in the core), or the number alone for a status without one. `statusText` keeps the phrase as sent for
+  a caller that needs it. Telemetry counts such a message (`HTTP 405 …`) as `upstream_http`, not by the words of its
+  fixed phrase (`not allowed`, `timeout`).

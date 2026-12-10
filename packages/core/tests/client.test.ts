@@ -118,6 +118,11 @@ beforeAll(async () => {
         res.statusCode = 400;
         res.end("ééé");
         return;
+      case "/err-phrase":
+        // A reason phrase of the server's own.
+        res.writeHead(Number(new URL(req.url ?? "", "http://x").searchParams.get("status") ?? 400), "Our Own Phrase");
+        res.end();
+        return;
       case "/err-small":
         res.statusCode = 409;
         res.setHeader("content-type", "application/json");
@@ -314,6 +319,21 @@ describe("HttpClient against a live server", () => {
     expect(error.body).toEqual({ error: { message: "conflict reason" } });
     // the core never puts the upstream body into the message
     expect(error.message).not.toContain("conflict reason");
+  });
+
+  it("names the status and its standard phrase in the message, not the phrase the server sent", async () => {
+    const client = new HttpClient(settings());
+    const res = await client.request(`${base}/err-phrase`, {}, PRIVATE);
+    expect(res.statusText).toBe("Our Own Phrase");
+    const error = (await client.json(`${base}/err-phrase`, {}, PRIVATE).catch((e: unknown) => e)) as HttpStatusError;
+    expect(error).toBeInstanceOf(HttpStatusError);
+    expect(error.message).toBe("HTTP 400 Bad Request");
+    // The phrase as sent stays on the error for a caller that needs it.
+    expect(error.statusText).toBe("Our Own Phrase");
+    // A status without a standard phrase: the number only.
+    const odd = (await client.json(`${base}/err-phrase?status=499`, {}, PRIVATE).catch((e: unknown) => e)) as HttpStatusError;
+    expect(odd.message).toBe("HTTP 499");
+    expect(new HttpStatusError(404, "<script>", "u", null).message).toBe("HTTP 404 Not Found");
   });
 
   it("does not read an error body over the error cap", async () => {

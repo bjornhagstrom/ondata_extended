@@ -54,7 +54,30 @@ export class TransportError extends Error {
   }
 }
 
-/** A non-2xx answer. `body` is the small error body parsed as JSON when it was JSON; never echoed by the core. */
+/** The standard reason phrases (RFC 9110 and the common extensions), for messages. */
+const REASON_PHRASES: Readonly<Record<number, string>> = {
+  300: "Multiple Choices", 301: "Moved Permanently", 302: "Found", 303: "See Other", 304: "Not Modified",
+  307: "Temporary Redirect", 308: "Permanent Redirect",
+  400: "Bad Request", 401: "Unauthorized", 402: "Payment Required", 403: "Forbidden", 404: "Not Found",
+  405: "Method Not Allowed", 406: "Not Acceptable", 407: "Proxy Authentication Required", 408: "Request Timeout",
+  409: "Conflict", 410: "Gone", 411: "Length Required", 412: "Precondition Failed", 413: "Content Too Large",
+  414: "URI Too Long", 415: "Unsupported Media Type", 416: "Range Not Satisfiable", 417: "Expectation Failed",
+  421: "Misdirected Request", 422: "Unprocessable Content", 423: "Locked", 424: "Failed Dependency", 425: "Too Early",
+  426: "Upgrade Required", 428: "Precondition Required", 429: "Too Many Requests", 431: "Request Header Fields Too Large",
+  451: "Unavailable For Legal Reasons",
+  500: "Internal Server Error", 501: "Not Implemented", 502: "Bad Gateway", 503: "Service Unavailable",
+  504: "Gateway Timeout", 505: "HTTP Version Not Supported", 507: "Insufficient Storage", 508: "Loop Detected",
+  511: "Network Authentication Required"
+};
+
+/** The standard phrase for a status, or "" for one without. */
+export const reasonPhrase = (status: number): string => (Object.hasOwn(REASON_PHRASES, status) ? REASON_PHRASES[status] : "");
+
+/**
+ * A non-2xx answer. `body` is the small error body parsed as JSON when it was JSON; never echoed by the core. The
+ * message names the status and its standard phrase, so one status reads the same from every server; `statusText`
+ * keeps the phrase as sent, for the caller.
+ */
 export class HttpStatusError extends Error {
   constructor(
     readonly status: number,
@@ -62,7 +85,8 @@ export class HttpStatusError extends Error {
     readonly url: string,
     readonly body: unknown
   ) {
-    super(`HTTP ${status}${statusText ? ` ${statusText}` : ""}`);
+    const phrase = reasonPhrase(status);
+    super(`HTTP ${status}${phrase ? ` ${phrase}` : ""}`);
     this.name = "HttpStatusError";
   }
 }
