@@ -174,6 +174,30 @@ describe("the change tools", () => {
     expect(text).toContain("- **Warning**: a link in the replaced text is removed; the service flagged it (somethingNew)");
   });
 
+  it("takes refusal and warning texts from the adapter, through a snapshot too, and plain ones from an adapter without them", async () => {
+    const answer = () => jsonResponse({ ...withConflicts([{ index: 0, code: "staleText" }], [
+      { ...CHANGES[0], warnings: ["linkRemoved", "somethingNew"] }, ...CHANGES.slice(1)
+    ]) });
+    handler = answer;
+    // A writable vocabulary answered from a snapshot keeps TemaTres's texts (the wrapper passes `texts` on).
+    const withDump = [{ ...WRITABLE[0], ext: { ...WRITABLE[0].ext, snapshotUrl: "https://vocab.hagstrom.nu/dumps/unesco.ndjson" } }];
+    const viaSnapshot = (await call(await client(withDump), "vocab_propose_changes", BATCH)).text;
+    expect(viaSnapshot).toContain("staleText: Something the batch builds on has changed since it was read.");
+    expect(viaSnapshot).toContain("- **Warning**: a link in the replaced text is removed;");
+    // An adapter with the same write support but no texts of its own: the plain fallbacks.
+    const { ADAPTERS } = await import("../src/vocabularies.js");
+    const { texts: _none, ...bare } = ADAPTERS.tematres;
+    ADAPTERS.bare = { ...bare, id: "bare" };
+    try {
+      const plain = [{ ...WRITABLE[0], ext: { ...WRITABLE[0].ext, adapter: "bare" } }];
+      const text = (await call(await client(plain), "vocab_propose_changes", BATCH)).text;
+      expect(text).toContain("staleText: The vocabulary service refused the change.");
+      expect(text).toContain("- **Warning**: the service flagged it (linkRemoved); the service flagged it (somethingNew)");
+    } finally {
+      delete ADAPTERS.bare;
+    }
+  });
+
   it("says when only the markup changes, so a dropped link attribute is not invisible", async () => {
     handler = () => jsonResponse({ ...PROPOSAL, operations: [{ index: 0, op: "replaceNoteSection", conceptId: 18,
       before: '<a href="https://x.example" target="_blank" rel="noopener">x</a>', after: '<a href="https://x.example">x</a>' }, ...CHANGES.slice(1)] });

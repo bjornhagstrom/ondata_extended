@@ -9,7 +9,7 @@
 import { z } from "zod";
 import type { EngineContext, InstanceEntry, ToolResult, ToolSpec } from "@ondata-extended/profile-contract";
 import { RandomConceptNotOfferedError, type Concept, type ConceptRef, type Note, type SearchHit, type VocabularyAdapter, type VocabularyInstance } from "./model.js";
-import { createResolver, type VocabExt } from "./vocabularies.js";
+import { adaptersInUse, createResolver, type VocabExt } from "./vocabularies.js";
 import { localId } from "./ids.js";
 import { createChangeTools } from "./change-tools.js";
 import { writtenAt } from "./fresh.js";
@@ -171,7 +171,7 @@ const NOTE_TITLES: Record<Note["type"], string> = {
   note: "Note"
 };
 
-function conceptMarkdown(ctx: EngineContext, c: Concept, vocab: VocabularyInstance): string {
+function conceptMarkdown(ctx: EngineContext, c: Concept, vocab: VocabularyInstance, adapter: VocabularyAdapter): string {
   const o = ctx.output;
   let md = `# ${o.sanitizeInline(c.prefLabel)}\n\n`;
   md += `- **URI**: ${o.safeUrlText(c.uri)}\n- **id**: \`${o.sanitizeInline(c.id)}\`\n- **Vocabulary**: ${o.sanitizeInline(vocab.id)}\n`;
@@ -180,9 +180,7 @@ function conceptMarkdown(ctx: EngineContext, c: Concept, vocab: VocabularyInstan
   if (c.altLabels.length) md += `- **Alternative labels**: ${c.altLabels.map((l) => o.sanitizeInline(l.value)).join("; ")}\n`;
   if (c.created) md += `- **Created**: ${o.sanitizeInline(c.created)}\n`;
   if (c.modified) md += `- **Modified**: ${o.sanitizeInline(c.modified)}\n`;
-  if (c.ext.tematres && (c.ext.tematres as Record<string, unknown>).isMetaTerm) {
-    md += "- **Grouping term**: yes (a TemaTres meta-term: it groups concepts and is not meant for indexing)\n";
-  }
+  for (const line of adapter.texts?.conceptLines?.(c) ?? []) md += `${line}\n`;
   for (const n of c.notes) {
     md += `\n## ${NOTE_TITLES[n.type]}${n.lang ? ` (${o.sanitizeInline(n.lang)})` : ""}\n\n${o.wrapUntrusted(n.value)}\n`;
   }
@@ -622,6 +620,9 @@ function sourceMarkdown(ctx: EngineContext, s: Source): string {
 export function createSkosTools(entries: Entries = [], { changes = false }: { changes?: boolean } = {}): ToolSpec<any>[] {
   const vocabArg = vocabArgBase.describe(vocabArgDescription(entries));
   const sourceOf = createSourceMemo(entries);
+  // The backends' own sentences for the descriptions, once each (AdapterTexts).
+  const backendSays = (pick: (t: NonNullable<VocabularyAdapter["texts"]>) => string | undefined): string =>
+    [...new Set(adaptersInUse(entries).map((a) => (a.texts ? pick(a.texts) : undefined)).filter((t): t is string => !!t))].map((t) => ` ${t}`).join("");
 
   const searchConcepts: ToolSpec<{ query: z.ZodString; vocab: typeof vocabArg; limit: typeof limitArg; response_format: typeof formatArg }> = {
     name: "vocab_search_concepts",
@@ -653,8 +654,8 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
     title: "Suggest concepts",
     description:
       "Autocomplete: concepts whose labels start with or contain the given text, as a user types. " +
-      "Prefer vocab_search_concepts for a whole word; use this for a fragment of a few letters. " +
-      "TemaTres returns at most 50 suggestions, so the count is not a total. Example: { prefix: 'dat' }.",
+      "Prefer vocab_search_concepts for a whole word; use this for a fragment of a few letters." +
+      backendSays((t) => t.suggest) + " Example: { prefix: 'dat' }.",
     inputSchema: {
       prefix: z.string().min(2).max(100).describe("The beginning of a label (at least two characters; three or more gives better results)"),
       vocab: vocabArg,
@@ -666,9 +667,12 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
       const { instance, adapter } = resolve(entries, args.vocab);
       const [all, source] = await withSource(sourceOf, ctx, instance, adapter, () => adapter.suggest(ctx, instance, args.prefix));
       const shown = all.slice(0, args.limit);
-      return respond(ctx, args.response_format, { vocab: instance.id, prefix: args.prefix, count: all.length, capped: all.length >= 50, concepts: shown, source },
+      // A full list is capped only where the backend caps its suggestions (VocabularyAdapter.maxSuggestions).
+      const cap = adapter.maxSuggestions;
+      const capped = cap !== undefined && all.length >= cap;
+      return respond(ctx, args.response_format, { vocab: instance.id, prefix: args.prefix, count: all.length, capped, concepts: shown, source },
         () => hitsMarkdown(ctx, `Suggestions for "${ctx.output.sanitizeInline(args.prefix)}"`, shown, all.length) +
-          (all.length >= 50 ? "\n\nThe service returns at most 50 suggestions; type more letters to narrow them." : ""),
+          (capped ? `\n\nThe service returns at most ${cap} suggestions; type more letters to narrow them.` : ""),
         sourceMarkdown(ctx, source));
     }
   };
@@ -689,7 +693,7 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
       ctx.telemetry.note({ concept_id: id });
       const answer = { vocab: instance.id, concept, source };
       return respond(ctx, args.response_format, args.response_format === "json" ? fitConceptAnswer(answer, ctx.limits.characterLimit) : answer,
-        () => conceptMarkdown(ctx, concept, instance), sourceMarkdown(ctx, source));
+        () => conceptMarkdown(ctx, concept, instance, adapter), sourceMarkdown(ctx, source));
     }
   };
 
@@ -711,7 +715,7 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
       ctx.telemetry.note({ concept_id: concept.id });
       const answer = { vocab: instance.id, concept, source };
       return respond(ctx, args.response_format, args.response_format === "json" ? fitConceptAnswer(answer, ctx.limits.characterLimit) : answer,
-        () => conceptMarkdown(ctx, concept, instance), sourceMarkdown(ctx, source));
+        () => conceptMarkdown(ctx, concept, instance, adapter), sourceMarkdown(ctx, source));
     }
   };
 
@@ -753,8 +757,8 @@ export function createSkosTools(entries: Entries = [], { changes = false }: { ch
     name: "vocab_top_concepts",
     title: "Top concepts",
     description:
-      "The top of the vocabulary's hierarchy (skos:hasTopConcept): where to start browsing with vocab_narrower. " +
-      "In TemaTres these are often grouping terms rather than concepts for indexing.",
+      "The top of the vocabulary's hierarchy (skos:hasTopConcept): where to start browsing with vocab_narrower." +
+      backendSays((t) => t.topConcepts),
     inputSchema: { vocab: vocabArg, response_format: formatArg },
     annotations: { title: "Top concepts", ...READ_ONLY },
     async handler(args, ctx) {

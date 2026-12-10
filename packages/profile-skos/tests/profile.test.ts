@@ -1522,3 +1522,60 @@ describe("the HTTP cache keeps only answers the profile can use", () => {
     }
   });
 });
+
+describe("a backend's own words come from its adapter", () => {
+  it("keeps TemaTres's own sentences in the descriptions and its grouping-term line on a meta-term", async () => {
+    const c = await client();
+    const tools = (await c.listTools()).tools;
+    expect(tools.find((t) => t.name === "vocab_suggest")!.description).toBe(
+      "Autocomplete: concepts whose labels start with or contain the given text, as a user types. " +
+      "Prefer vocab_search_concepts for a whole word; use this for a fragment of a few letters. " +
+      "TemaTres returns at most 50 suggestions, so the count is not a total. Example: { prefix: 'dat' }.");
+    expect(tools.find((t) => t.name === "vocab_top_concepts")!.description).toBe(
+      "The top of the vocabulary's hierarchy (skos:hasTopConcept): where to start browsing with vocab_narrower. " +
+      "In TemaTres these are often grouping terms rather than concepts for indexing.");
+    expect((await md(c, "vocab_get_concept", { id: "36" })).text)
+      .toContain("- **Grouping term**: yes (a TemaTres meta-term: it groups concepts and is not meant for indexing)");
+  });
+
+  it("puts another adapter's sentences, concept lines and error hints where TemaTres has its own, and no TemaTres line on its concepts", async () => {
+    const { ADAPTERS } = await import("../src/vocabularies.js");
+    class FakeError extends Error {}
+    const concept: Concept = {
+      id: "1", uri: "https://other.example/c/1", prefLabel: "One", altLabels: [], hiddenLabels: [], notes: [], broader: [], narrower: [],
+      related: [], mappings: [], path: [], ext: { tematres: { isMetaTerm: true }, other: { grouping: true } }
+    };
+    ADAPTERS.other = {
+      id: "other",
+      texts: {
+        suggest: "Other caps its suggestions at 10.",
+        conceptLines: (c) => ((c.ext.other as { grouping?: boolean } | undefined)?.grouping ? ["- **Other grouping**: yes"] : []),
+        describeError: (e) => (e instanceof FakeError ? "→ Other's own hint." : null)
+      },
+      schemeInfo: async () => ({ uri: "https://other.example/", title: "Other", languages: ["en"], ext: {} }),
+      search: async () => { throw new FakeError("refused"); },
+      suggest: async () => Array.from({ length: 60 }, (_, i) => ({ id: String(i), uri: `https://other.example/c/${i}`, prefLabel: `S${i}` })),
+      getConcept: async (_ctx, _i, id) => (id === "1" ? concept : null),
+      broader: async () => [], narrower: async () => [], related: async () => [], topConcepts: async () => []
+    };
+    try {
+      const other: InstanceEntry<VocabExt>[] = [{ id: "other", baseUrl: "https://other.example/", ext: { adapter: "other" } }];
+      const c = await client({}, other);
+      const tools = (await c.listTools()).tools;
+      // Its own sentence, and TemaTres's too: an unlisted address is still read as TemaTres.
+      expect(tools.find((t) => t.name === "vocab_suggest")!.description).toContain("Other caps its suggestions at 10. TemaTres returns at most 50");
+      const page = (await md(c, "vocab_get_concept", { id: "1" })).text;
+      expect(page).toContain("- **Other grouping**: yes");
+      expect(page).not.toContain("TemaTres meta-term");
+      // It names no cap, so 60 suggestions are not called capped, and no TemaTres limit is claimed for it.
+      const suggested = await json(c, "vocab_suggest", { prefix: "sa" });
+      expect(suggested.capped).toBe(false);
+      expect((await md(c, "vocab_suggest", { prefix: "sa" })).text).not.toContain("at most");
+      const refused = await md(c, "vocab_search_concepts", { query: "data" });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("→ Other's own hint.");
+    } finally {
+      delete ADAPTERS.other;
+    }
+  });
+});

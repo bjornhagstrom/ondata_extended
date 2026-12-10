@@ -16,7 +16,11 @@ import { ChangesNotOfferedError, type NoteTypeCode, type BatchStatus, type Chang
 import { createResolver, type VocabExt } from "./vocabularies.js";
 import { htmlToText } from "./text.js";
 import { FRESH_MS } from "./fresh.js";
-import { refusalText, warningText } from "./adapters/tematres/write.js";
+import type { AdapterTexts } from "./model.js";
+
+/** Without the backend's own text for a code, a plain one. */
+const refusalOf = (texts: AdapterTexts | undefined, code: string) => texts?.refusal?.(code) ?? "The vocabulary service refused the change.";
+const warningOf = (ctx: EngineContext, texts: AdapterTexts | undefined, code: string) => texts?.warning?.(code) ?? `the service flagged it (${ctx.output.sanitizeInline(code)})`;
 
 type Entries = readonly InstanceEntry<VocabExt>[];
 
@@ -180,7 +184,7 @@ function titleOf(op: string): string {
 /** The tags of an HTML text with their attributes, in order: what `htmlToText` leaves out. */
 const markupOf = (html: string): string => (html.match(/<[^>]*>/g) ?? []).join("");
 
-function changeMarkdown(ctx: EngineContext, c: ProposedChange): string {
+function changeMarkdown(ctx: EngineContext, c: ProposedChange, texts: AdapterTexts | undefined): string {
   const o = ctx.output;
   const id = c.conceptId ? ` (id \`${o.sanitizeInline(c.conceptId)}\`)` : c.conceptRef ? ` (new, \`${o.sanitizeInline(c.conceptRef)}\`)` : "";
   const who = c.prefLabel ? `${o.sanitizeInline(c.prefLabel)}${id}` : c.conceptId ? `concept \`${o.sanitizeInline(c.conceptId)}\`` : c.conceptRef ? `new concept \`${o.sanitizeInline(c.conceptRef)}\`` : "";
@@ -192,7 +196,7 @@ function changeMarkdown(ctx: EngineContext, c: ProposedChange): string {
       : `the paragraph containing "${o.sanitizeInline(s.paragraphContaining ?? "")}"`}`;
     md += `- **Note**: ${c.noteType ? o.sanitizeInline(c.noteType) : ""}${where ? ` ${where}` : ""}\n`;
   }
-  if (c.warnings?.length) md += `- **Warning**: ${c.warnings.map((w) => warningText(w)).join("; ")}\n`;
+  if (c.warnings?.length) md += `- **Warning**: ${c.warnings.map((w) => warningOf(ctx, texts, w)).join("; ")}\n`;
   const before = c.before !== undefined ? htmlToText(c.before) : undefined;
   const after = c.after !== undefined ? htmlToText(c.after) : undefined;
   if (before !== undefined) md += `\n**Before**\n\n${o.wrapUntrusted(before)}\n`;
@@ -223,7 +227,7 @@ function sentName(ctx: EngineContext, sent: readonly ChangeOperation[], index: n
   return ` (${titleOf(op.op)}${who})`;
 }
 
-function proposalHead(ctx: EngineContext, vocab: string, p: ChangeProposal, withId: boolean, sent: readonly ChangeOperation[]): string {
+function proposalHead(ctx: EngineContext, vocab: string, p: ChangeProposal, withId: boolean, sent: readonly ChangeOperation[], texts: AdapterTexts | undefined): string {
   const o = ctx.output;
   let md = `# Proposed changes to ${o.sanitizeInline(vocab)}: nothing written yet\n\n`;
   if (withId && p.batchId) md += `- **Batch id**: \`${o.sanitizeInline(p.batchId)}\`\n`;
@@ -231,7 +235,7 @@ function proposalHead(ctx: EngineContext, vocab: string, p: ChangeProposal, with
   md += `- **Changes**: ${p.changes.length}\n- **Conflicts**: ${p.conflicts.length}\n`;
   if (p.conflicts.length) {
     md += `\n## Conflicts\n\n`;
-    md += p.conflicts.map((c) => `- Change ${c.index + 1}${sentName(ctx, sent, c.index)}: ${o.sanitizeInline(c.code)}: ${refusalText(c.code)}`).join("\n") + "\n";
+    md += p.conflicts.map((c) => `- Change ${c.index + 1}${sentName(ctx, sent, c.index)}: ${o.sanitizeInline(c.code)}: ${refusalOf(texts, c.code)}`).join("\n") + "\n";
     md += `\n${CONFLICT_NOTE}\n`;
   }
   return md;
@@ -257,15 +261,15 @@ function noteTypeSentences(vocabs: readonly { id: string; codes?: { writable: No
   }).join("");
 }
 
-function proposalMarkdown(ctx: EngineContext, vocab: string, p: ChangeProposal, sent: readonly ChangeOperation[]): string {
-  let md = proposalHead(ctx, vocab, p, true, sent);
-  for (const c of p.changes) md += changeMarkdown(ctx, c);
+function proposalMarkdown(ctx: EngineContext, vocab: string, p: ChangeProposal, sent: readonly ChangeOperation[], texts: AdapterTexts | undefined): string {
+  let md = proposalHead(ctx, vocab, p, true, sent, texts);
+  for (const c of p.changes) md += changeMarkdown(ctx, c, texts);
   if (p.applicable && p.batchId) md += `\n${APPLY_NOTE}\n`;
   return md;
 }
 
 /** The proposal as the tool answers it; one too large to show whole is answered without its id. */
-function proposalAnswer(ctx: EngineContext, format: "markdown" | "json", vocab: string, p: ChangeProposal, sent: readonly ChangeOperation[]): ToolResult {
+function proposalAnswer(ctx: EngineContext, format: "markdown" | "json", vocab: string, p: ChangeProposal, sent: readonly ChangeOperation[], texts: AdapterTexts | undefined): ToolResult {
   const limit = ctx.limits.characterLimit;
   if (format === "json") {
     const answer = { vocab, written: false, ...p };
@@ -273,9 +277,9 @@ function proposalAnswer(ctx: EngineContext, format: "markdown" | "json", vocab: 
     const { batchId: _omitted, expiresAt: _also, ...rest } = p;
     return ctx.output.json({ vocab, written: false, applicable: false, tooLarge: true, note: TOO_LARGE_NOTE, changeCount: rest.changes.length, conflicts: rest.conflicts });
   }
-  const md = proposalMarkdown(ctx, vocab, p, sent);
+  const md = proposalMarkdown(ctx, vocab, p, sent, texts);
   if (md.length <= limit) return ctx.output.text(md);
-  return ctx.output.text(`${proposalHead(ctx, vocab, p, false, sent)}\n${TOO_LARGE_NOTE}\n`);
+  return ctx.output.text(`${proposalHead(ctx, vocab, p, false, sent, texts)}\n${TOO_LARGE_NOTE}\n`);
 }
 
 function resultMarkdown(ctx: EngineContext, vocab: string, r: ChangeResult): string {
@@ -373,7 +377,7 @@ export function createChangeTools(entries: Entries): ToolSpec<any>[] {
       const sent = expandProposals(args.operations);
       const proposal = await adapter.proposeChanges!(ctx, instance, { reason: args.reason, source: args.source, operations: sent });
       ctx.telemetry.note({ ...(proposal.batchId ? { batch_id: proposal.batchId } : {}), operations: sent.length, conflicts: proposal.conflicts.length });
-      return proposalAnswer(ctx, args.response_format, instance.id, proposal, sent);
+      return proposalAnswer(ctx, args.response_format, instance.id, proposal, sent, adapter.texts);
     }
   };
 

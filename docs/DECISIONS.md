@@ -1405,3 +1405,27 @@ report. Revisit only if a portal is seen sending gzip without the header.
   a change, the hard rules, identification, live checks, status before a release, flaky cases) and no longer
   follows the maintainer's question list, ok rules or local review material; those parts, and the open reviewer
   work, are kept locally.
+
+## 2026-12-07: A backend's own words come from its adapter
+
+- **Why**: the SKOS profile should be able to read other SKOS systems than TemaTres. Its tools and error hints named
+  TemaTres directly (the cap on suggestions, top concepts as grouping terms, the meta-term line, the hints for a
+  refused search or a wrong address), and the change tools took their refusal and warning texts from the TemaTres
+  write module. A second adapter would have had to change the tools.
+- **What**: an adapter may carry `texts` (`AdapterTexts` in `src/model.ts`): sentences for the descriptions of
+  vocab_suggest and vocab_top_concepts, extra lines for a concept, a next step for its own errors, and its texts
+  for the write API's refusal and warning codes; and `maxSuggestions`, the cap on its suggestions. The description
+  sentences come from the adapters a deployment can reach (those of its list and the one for an unlisted address),
+  a concept's lines and the change tools' texts from the adapter that answered, and an error hint from the first
+  registered adapter that knows the error as its own. Without them the tools say nothing about the backend, the
+  change tools use a plain text, and vocab_suggest calls no list capped. An unlisted base URL is still read as
+  TemaTres, through one named constant (`ADDRESS_ADAPTER` in `src/vocabularies.ts`), since the service cannot yet
+  tell backends apart by address. The TemaTres adapter carries its old texts and a cap of 50, so every description
+  and answer is unchanged (compared before and after for all twelve tools, and asserted in the tests).
+- **Not done**: a second adapter (Skosmos first, then a plain SKOS file or SPARQL). Still shaped by TemaTres: the
+  `limit` of vocab_suggest (1-50, frozen surface); `localId` reading `term_id` and `tema` from a URI; the snapshot's
+  rules for TemaTres's SKOS export (private notes, ordering, a default cap of 50); and the change tools' next steps,
+  which follow the codes of the write API agreed with tematres-test.
+- **Reviewed**: mcp-reviewer, 2026-12-07: no blocker. Fixed: tests for the top-concepts sentence, the grouping-term
+  line, the texts through a snapshot and the plain fallbacks; the cap of 50 moved into the adapter; this entry's
+  wording; the fallback warning code sanitized.

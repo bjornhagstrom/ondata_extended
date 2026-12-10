@@ -1,14 +1,13 @@
 /**
  * The SKOS vocabulary profile. Tools are prefixed `vocab_` and speak SKOS; backends are
- * adapters (TemaTres first).
+ * adapters (TemaTres first; the backend's own words come from its adapter, `texts`).
  *
  * Nine reading tools (src/tools.ts), and three change tools where a vocabulary is writable and the deployment offers them (src/change-tools.ts), over one adapter (TemaTres), optionally answered from a snapshot (src/snapshot.ts).
  */
 
 import type { HostPolicy, InstanceEntry, Profile } from "@ondata-extended/profile-contract";
-import { TemaTresProtocolError } from "./adapters/tematres/client.js";
 import { ConceptNotFoundError, ForeignConceptUriError, createSkosTools, skosInstructions } from "./tools.js";
-import { UnknownVocabularyError, type VocabExt } from "./vocabularies.js";
+import { ADAPTERS, UnknownVocabularyError, type VocabExt } from "./vocabularies.js";
 import { ChangeRefusedError, ChangesNotOfferedError, RandomConceptNotOfferedError } from "./model.js";
 import { NotWritableVocabularyError } from "./change-tools.js";
 
@@ -75,7 +74,7 @@ export function createSkosProfile(options: SkosProfileOptions = {}): Profile {
       }
       if (error instanceof ChangeRefusedError) {
         const code = error.code;
-        // A status call's own refusals (src/adapters/tematres/write.ts, batchStatus).
+        // A status call's own refusals (the write API's batchStatus).
         if (code === "status:unknownBatch") {
           return "→ The service has no record of this batch for this server: it was never proposed with this id, or it was not written and has since been cleared (a written batch is kept). Read the concepts back with vocab_get_concept, tell the user, and propose anew only with their ok.";
         }
@@ -116,12 +115,10 @@ export function createSkosProfile(options: SkosProfileOptions = {}): Profile {
           ? "→ Pass a vocabulary service's base URL as `vocab`."
           : "→ Use one of the ids listed in the `vocab` argument's description, or a vocabulary service's base URL.";
       }
-      if (error instanceof TemaTresProtocolError) {
-        // TemaTres answers a search text shorter than its minimum (CFG_MIN_SEARCH_SIZE) with the same XML page.
-        if (error.task === "search" || error.task === "suggestDetails") {
-          return "→ The service refused the search text: use a longer one (TemaTres has a minimum search length, often 2-3 characters). If that does not help, check the vocabulary address.";
-        }
-        return "→ The address may not be a TemaTres vocabulary service, or the service is misconfigured. Check the base URL.";
+      // A backend's own errors, in its own words (AdapterTexts.describeError).
+      for (const adapter of Object.values(ADAPTERS)) {
+        const hint = adapter.texts?.describeError?.(error);
+        if (hint) return hint;
       }
       const name = (error as { name?: string } | null)?.name;
       if (name === "TransportError") return "→ The vocabulary service did not answer. Retry later.";

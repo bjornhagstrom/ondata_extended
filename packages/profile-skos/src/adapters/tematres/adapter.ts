@@ -15,7 +15,8 @@ import type { EngineContext } from "@ondata-extended/profile-contract";
 import { RandomConceptNotOfferedError, type Concept, type ConceptRef, type Label, type Mapping, type Note, type SchemeInfo, type SearchHit, type VocabularyAdapter, type VocabularyInstance } from "../../model.js";
 import { htmlToText } from "../../text.js";
 import { TTL, TemaTresProtocolError, asBool, asId, asText, callTask, inOrder } from "./client.js";
-import { SERVICE_NOTE_TYPE, applyChanges, batchStatus, proposeChanges } from "./write.js";
+import { SERVICE_NOTE_TYPE, applyChanges, batchStatus, proposeChanges, refusalText, warningText } from "./write.js";
+import type { AdapterTexts } from "../../model.js";
 
 const NOTE_TYPES: Record<string, Note["type"]> = {
   DF: "definition",
@@ -154,8 +155,30 @@ function isNarrowerAsBroader(row: Record<string, unknown>, narrowerIds: Readonly
   return row.relation_type === "BT" && narrowerIds.has(asId(row.term_id));
 }
 
+/** TemaTres's own sentences for the tools (AdapterTexts). */
+const TEXTS: AdapterTexts = {
+  suggest: "TemaTres returns at most 50 suggestions, so the count is not a total.",
+  topConcepts: "In TemaTres these are often grouping terms rather than concepts for indexing.",
+  conceptLines(concept) {
+    const ext = concept.ext.tematres as Record<string, unknown> | undefined;
+    return ext?.isMetaTerm ? ["- **Grouping term**: yes (a TemaTres meta-term: it groups concepts and is not meant for indexing)"] : [];
+  },
+  describeError(error) {
+    if (!(error instanceof TemaTresProtocolError)) return null;
+    // TemaTres answers a search text shorter than its minimum (CFG_MIN_SEARCH_SIZE) with the same XML page.
+    if (error.task === "search" || error.task === "suggestDetails") {
+      return "→ The service refused the search text: use a longer one (TemaTres has a minimum search length, often 2-3 characters). If that does not help, check the vocabulary address.";
+    }
+    return "→ The address may not be a TemaTres vocabulary service, or the service is misconfigured. Check the base URL.";
+  },
+  refusal: refusalText,
+  warning: warningText
+};
+
 export const temaTresAdapter: VocabularyAdapter = {
   id: "tematres",
+  texts: TEXTS,
+  maxSuggestions: 50,
 
   async schemeInfo(ctx, instance): Promise<SchemeInfo> {
     const a = await callTask(ctx, instance.baseUrl, "fetchVocabularyData", undefined, TTL.scheme);

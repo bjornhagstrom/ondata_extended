@@ -104,9 +104,32 @@ export interface VocabularyInstance {
   write?: { url: string; keySetting: string };
 }
 
+/**
+ * What a backend adds to the model-facing text, in its own words, so that the tools name no backend (build rule 3 for
+ * backends inside a profile). Every part is optional; a tool without it says nothing about the backend.
+ */
+export interface AdapterTexts {
+  /** A sentence for vocab_suggest's description, e.g. that the backend caps its suggestions. */
+  suggest?: string;
+  /** A sentence for vocab_top_concepts' description, e.g. what the backend's top concepts tend to be. */
+  topConcepts?: string;
+  /** Extra Markdown lines for one concept, from its `ext`: text the adapter writes, never upstream content. */
+  conceptLines?(concept: Concept): string[];
+  /** A next step for an error this backend raised; null when the error is not one of its own. */
+  describeError?(error: unknown): string | null;
+  /** Our text for a refusal or conflict code from the backend's write API. */
+  refusal?(code: string): string;
+  /** Our text for a warning code from the backend's write API. */
+  warning?(code: string): string;
+}
+
 /** One backend. Every method returns SKOS-model data; a missing concept is `null`, not an error. */
 export interface VocabularyAdapter {
   readonly id: string;
+  /** The backend's own sentences for the tools (AdapterTexts). */
+  readonly texts?: AdapterTexts;
+  /** The most suggestions the backend returns, when it caps them; vocab_suggest then says a full list is capped. */
+  readonly maxSuggestions?: number;
   schemeInfo(ctx: EngineContext, instance: VocabularyInstance): Promise<SchemeInfo>;
   search(ctx: EngineContext, instance: VocabularyInstance, query: string): Promise<SearchHit[]>;
   suggest(ctx: EngineContext, instance: VocabularyInstance, prefix: string): Promise<SearchHit[]>;

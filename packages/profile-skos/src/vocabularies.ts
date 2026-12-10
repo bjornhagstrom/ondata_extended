@@ -39,6 +39,18 @@ export interface VocabExt {
 
 export const ADAPTERS: Record<string, VocabularyAdapter> = { [temaTresAdapter.id]: temaTresAdapter };
 
+/**
+ * The adapter for a base URL that is not on the deployment's list. The service cannot yet tell one backend from
+ * another by its address, so an unlisted address is read as this one.
+ */
+export const ADDRESS_ADAPTER: VocabularyAdapter = temaTresAdapter;
+
+/** The adapters a deployment's tools may reach: those of its list, and the one for an unlisted address. */
+export function adaptersInUse(entries: readonly InstanceEntry<VocabExt>[] = []): VocabularyAdapter[] {
+  const ids = new Set([...entries.map((e) => e.ext.adapter), ADDRESS_ADAPTER.id]);
+  return [...ids].map((id) => ADAPTERS[id]).filter((a): a is VocabularyAdapter => a !== undefined);
+}
+
 export class UnknownVocabularyError extends Error {
   /** True when no vocabulary was given and the deployment has no default. */
   readonly noDefault: boolean;
@@ -86,7 +98,7 @@ export function createResolver(entries: readonly InstanceEntry<VocabExt>[] = [])
         throw new UnknownVocabularyError(wanted);
       }
       if (url.protocol !== "https:" && url.protocol !== "http:") throw new UnknownVocabularyError(wanted);
-      return { instance: { id: url.toString(), baseUrl: url.toString(), adapter: temaTresAdapter.id }, adapter: temaTresAdapter };
+      return { instance: { id: url.toString(), baseUrl: url.toString(), adapter: ADDRESS_ADAPTER.id }, adapter: ADDRESS_ADAPTER };
     }
   };
 }
