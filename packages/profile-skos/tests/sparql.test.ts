@@ -283,7 +283,8 @@ describe("the SPARQL adapter", () => {
     overrides.set("path", () => results(["a", "b"], []));
     overrides.set("labels", () => results(["r", "l"], []));
     await asJson(await client(), "vocab_get_concept", { id: "hub" });
-    expect(queries("labels").map((q) => (q.match(/<http:\/\/eurovoc\.europa\.eu\//g) ?? []).length)).toEqual([100, 100, 50]);
+    // The batches are sent at once, so they may arrive in any order.
+    expect(queries("labels").map((q) => (q.match(/<http:\/\/eurovoc\.europa\.eu\//g) ?? []).length).sort((x, y) => y - x)).toEqual([100, 100, 50]);
   });
 
   it("shows the endpoint without a query string", async () => {
