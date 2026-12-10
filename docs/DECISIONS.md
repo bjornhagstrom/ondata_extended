@@ -1654,9 +1654,9 @@ carries `skos:hiddenLabel`).
 - **Before/after** (rule 8): only concepts with hidden terms change, and only in `vocab_get_concept` (and the random
   concept): those labels move from `altLabels` to `hiddenLabels`, so the Markdown no longer shows them. Search is
   TemaTres's own and unchanged.
-- **Limit**: TemaTres master before 4.0 (since its commit 62d85b9) returns `relation_code` and `lang` empty from
-  `fetchDirectTerms`, so there hidden terms still show as alternative labels until the field is back; nothing else can
-  tell them apart through that task. Found by the tematres-test session.
+- **Limit**: TemaTres 4.0 (released 2026-12-08; from its commit 62d85b9) returns `relation_code` and `lang` empty from
+  `fetchDirectTerms`, so on 4.0 hidden terms still show as alternative labels until the field is back; nothing else
+  can tell them apart through that task. 3.6.2 and earlier return them. Found by the tematres-test session.
 - **Not done**: an installation that sets `HIDDEN_EQ` to other codes would need a per-instance declaration (as for
   note types); no known instance does. Live search may still name a hidden term as the matched label.
 - **Test**: profile.test.ts, a synthetic `fetchDirectTerms` answer with code null, `H`, empty, `h` and ` H`. No

@@ -40,7 +40,7 @@ All calls are GET requests to the public read-only instance, made with curl. No 
 | `fetchRelated` | 2 → 4 | `relation_type:"RT"` | |
 | `fetchAlt` | 2 → `dataspace` | `relation_type:"UF"` | `lang` is inherited from the term: English altLabels are tagged `sv` (data quality in the instance, not an API bug) |
 | `fetchNotes` | 2 → 1 note; 55 → 2 notes (DF, and CH, Svada's own type, recorded 2026-11-23) | `{note_id,note_type:"DF",note_lang,note_text}` | **`note_text` is HTML** (`<h4>`, `<p>`, `<ul>`, links). Convert to text and treat as untrusted content |
-| `fetchDirectTerms` | 10 | all direct relations (here RT); `relation_code` on a UF row is the sub-relation, `H` for a hidden term (TemaTres's source; no recording has one). TemaTres master since its commit 62d85b9 returns `relation_code`, `relation_label`, `code` and `lang` empty here | |
+| `fetchDirectTerms` | 10 | all direct relations (here RT); `relation_code` on a UF row is the sub-relation, `H` for a hidden term (TemaTres's source; no recording has one). TemaTres 4.0 (from its commit 62d85b9) returns `relation_code`, `relation_label`, `code` and `lang` empty here | |
 | `fetchRelatedTerms` | `2,4` | union of related, id+string only | |
 | `fetchCentralTerms` | – | `{term_id,string,width}` | |
 | `fetchLast` | – | most recently created, with `date_create/date_mod` | The instance contains the test term `test2` (id 54) |
