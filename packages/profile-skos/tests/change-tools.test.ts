@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { __setDnsResolverForTests, createEngine, createMcpServer, registerProfiles } from "@ondata-extended/core";
+import { __setDnsResolverForTests, createEngine, createMcpServer, registerProfiles, takeTelemetry } from "@ondata-extended/core";
 import type { InstanceEntry } from "@ondata-extended/profile-contract";
 import { __resetConceptUriBaseMemoForTests } from "../src/adapters/tematres/adapter.js";
 import { createSkosProfile, type VocabExt } from "../src/index.js";
@@ -28,6 +28,8 @@ const WRITABLE: InstanceEntry<VocabExt>[] = [
 type Call = { url: string; method: string; headers: Headers; body: string | null };
 let calls: Call[] = [];
 let handler: (call: Call) => Response;
+/** The server of the latest client(), so a test can read what a tool noted for telemetry. */
+let lastServer: object;
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const envelope = (task: string, arg: string, result: unknown) =>
   JSON.stringify({ result, resume: { status: "available", param: { task, arg }, web_service_version: "2.1", version: "TemaTres 3.6.1", cant_result: 1 } });
@@ -54,6 +56,7 @@ afterEach(() => {
 async function client(vocabularies: readonly InstanceEntry<VocabExt>[] = WRITABLE, source: Record<string, string> = { VOCAB_WRITE_KEY_UNESCO_TEST: KEY }, hostPolicies?: Record<string, { retry: { attempts: number } }>) {
   const engine = createEngine({ configPrefixes: ["VOCAB"], configSource: source, cacheOrigin: "https://t.internal" });
   const server = createMcpServer({ name: "t", version: "0" });
+  lastServer = server;
   registerProfiles(server, [createSkosProfile({ vocabularies, offerChanges: true, ...(hostPolicies ? { hostPolicies } : {}) })], engine);
   const [a, b] = InMemoryTransport.createLinkedPair();
   const c = new Client({ name: "t", version: "0" });
@@ -645,6 +648,20 @@ describe("the change tools", () => {
     expect(JSON.parse(calls[0].body!)).toEqual({ action: "dryRun", vocabulary: BASE, reason: BATCH.reason, source: BATCH.source, operations: sent });
     expect(r.text).toContain("## 4. Status changed — new concept `forslag`");
     expect(r.text).toContain("- **Changes**: 7");
+  });
+
+  it("counts the operations sent, not those the model gave, in the dry run's telemetry", async () => {
+    // Two proposals and one other change: three operations from the model, seven sent to the service.
+    const proposal = { op: "proposeConcept", noteType: "NA", paragraphs: ["Suggested broader: X."] };
+    const operations = [
+      { ...proposal, conceptRef: "forslag", prefLabel: "Term" },
+      { op: "addAltLabel", conceptId: 18, label: "Other" },
+      { ...proposal, conceptRef: "andra", prefLabel: "Second" }
+    ];
+    handler = () => jsonResponse({ ...PROPOSAL, operations: Array.from({ length: 7 }, (_, index) => ({ index, op: "createConcept" })) });
+    const r = await call(await client(), "vocab_propose_changes", { ...BATCH, operations });
+    expect(r.isError, r.text).toBe(false);
+    expect(takeTelemetry(lastServer)).toMatchObject({ batch_id: PROPOSAL.batchId, operations: 7, conflicts: 0 });
   });
 
   it("refuses another change to a proposed concept, and counts a proposal as three changes, before any request", async () => {
