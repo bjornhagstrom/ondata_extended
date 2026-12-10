@@ -1546,3 +1546,26 @@ report. Revisit only if a portal is seen sending gzip without the header.
   about 15 requests to Finto and 25 to id.kb.se. Finto asks for one request at a time; the adapter's scheme
   information and concept reads send two at once, which the host policy now spaces out.
 - **Tried live**: 2026-12-07, 25/25.
+
+## 2026-12-07: Skosmos search on more installations than Finto
+
+- **Why**: the Skosmos adapter was built and tried against Finto only. Tried live against two more installations, the
+  UNESCO Thesaurus on UNESCO's own Skosmos and FAO's AGROVOC, every reading tool worked except search: on UNESCO's
+  installation a phrase with a wildcard (`*computerized libraries*`, `library aut*`) finds nothing, though each word
+  finds its concepts (as on a Lucene text index), and on AGROVOC, with labels in 42 languages, Skosmos sends a row per
+  matching label, so the 200 rows asked for held 13 concepts and `corn` did not find maize.
+- **What**: search and suggestions ask for one row per concept (`unique`, a Skosmos search parameter); an installation
+  that ignores it still gives one hit per concept, as before. A phrase of several words that found nothing is asked once
+  more by its longest word, without `unique` so every matching label comes back, and the rows are kept whose label holds
+  the phrase (search) or starts with it (suggestions). One request more, and only when the first found nothing; Finto
+  and AGROVOC find phrases as they are and never ask again for one that found something. Words are split at anything
+  but a letter or a digit, as a text index splits them. When the second request keeps nothing, the answer is the first
+  one: nothing found, never "there may be more" (the second request's own limit says nothing about the phrase).
+- **Smoke**: `tests/smoke/adapters.json` has the UNESCO Thesaurus and AGROVOC as well, 39 cases. A third candidate,
+  Loterre, did not answer (a time-out at both its addresses) and is left out.
+- **Tried live**: 2026-12-07, 39/39, also after the review fixes.
+- **Reviewed**: mcp-reviewer, 2026-12-07: no blocker. Fixed: an empty second request reported a cut list, so a phrase
+  that is nowhere on Finto answered "there may be more"; tests now pin the longest word when it is not the first, the
+  suggestion cut from the second request, the hidden and other-language label fields and the user's wildcards; the
+  `unique` answers recorded from Finto (`search-unique`, `suggest-dat-unique`) are served when the parameter is sent;
+  words split at punctuation; the AGROVOC smoke case asks for 200 hits, and the smoke's time limit is ten minutes.
