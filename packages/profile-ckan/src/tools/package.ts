@@ -15,7 +15,7 @@ import { recordSearchResults } from "../utils/search-telemetry.js";
 import { addDemoFooter, wrapUntrusted } from "../utils/formatting.js";
 import { getDatasetSchema, renderSchemaFields, formatFieldsMarkdown, type RenderedField } from "../utils/scheming.js";
 import { getDatasetViewUrl, extractSourcePortal } from "../utils/url-generator.js";
-import { resolveSearchQuery, stripAccents, hasAccents, isPlainMultiTermQuery, buildOrQuery, mayNeedTextWrapping, hasExplicitBooleanOperator } from "../utils/search.js";
+import { resolveSearchQuery, normalizeMatchAll, stripAccents, hasAccents, isPlainMultiTermQuery, buildOrQuery, mayNeedTextWrapping, hasExplicitBooleanOperator } from "../utils/search.js";
 import { getPortalHvdConfig, getPortalActionBase, requiresMultilingualNormalization } from "../utils/portal-config.js";
 
 /**
@@ -1038,6 +1038,7 @@ Typical workflow: ckan_status_show (check locale) → ckan_package_search (query
   },
   async handler(params, ctx) {
     try {
+      params.q = normalizeMatchAll(params.q);
       const userQuery = params.q;
       let query = userQuery;
       let effectiveSort = params.sort;

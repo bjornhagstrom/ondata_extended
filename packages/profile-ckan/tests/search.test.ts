@@ -1,6 +1,18 @@
-// Ported from ondata/ckan-mcp-server tests/unit/search.test.ts at 09e8cdc (MIT). Reach: import paths only.
+// Ported from ondata/ckan-mcp-server tests/unit/search.test.ts at 09e8cdc (MIT), with the normalizeMatchAll tests of
+// 4ed87ef (#608, D19). Reach: import paths only.
 import { describe, it, expect } from 'vitest';
-import { resolveSearchQuery, escapeSolrQuery, escapeForTextWrapping, convertDateMathForUnsupportedFields, stripAccents, hasAccents, isPlainMultiTermQuery, buildOrQuery, hasExplicitBooleanOperator, mayNeedTextWrapping } from '../src/utils/search.js';
+import { resolveSearchQuery, normalizeMatchAll, escapeSolrQuery, escapeForTextWrapping, convertDateMathForUnsupportedFields, stripAccents, hasAccents, isPlainMultiTermQuery, buildOrQuery, hasExplicitBooleanOperator, mayNeedTextWrapping } from '../src/utils/search.js';
+
+// ondata 4ed87ef (#608).
+describe('normalizeMatchAll', () => {
+  it.each(['*', ' * ', '', '  '])('turns %j into *:*', (q) => {
+    expect(normalizeMatchAll(q)).toBe('*:*');
+  });
+
+  it.each(['*:*', 'ambiente', 'title:*', 'acqu*'])('leaves %j as it is', (q) => {
+    expect(normalizeMatchAll(q)).toBe(q);
+  });
+});
 
 describe('resolveSearchQuery', () => {
   it('keeps query unchanged for non-configured portals', () => {
