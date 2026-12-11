@@ -315,6 +315,15 @@ describe('sparql_query', () => {
       }
     });
 
+    it('parses a streamed body under the cap', async () => {
+      (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(
+        new Response(JSON.stringify(sampleSparqlResponse), { status: 200 })
+      );
+
+      const result = await querySparqlEndpoint('https://data.europa.eu/sparql', 'SELECT * WHERE { }');
+      expect(result.results.bindings).toHaveLength(2);
+    });
+
     // Not in ondata: a deployment cap below 8 MiB keeps the core's message, which does not name 8 MiB.
     it('keeps the core message when a lower deployment cap fires', async () => {
       (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(new Response(' '.repeat(2 * 1024 * 1024), { status: 200 }));

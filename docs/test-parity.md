@@ -160,7 +160,7 @@ added to the files that hold the same ondata file's earlier tests:
 | `81fad15` (#600) `tests/unit/http.test.ts` (`formatCkanError`) | 2 | `http.test.ts` | import path |
 | `bbb4a26` (#603) `tests/integration/datastore-q-column.test.ts` | 3 | `datastore-q-column.test.ts` | the tool called through the whole profile on the core; axios mock → fake `fetch`; the `q` sent read from the URL the portal receives; the 409 rejection → a 409 response with the same body |
 | `55e6f57` (#616, D18) `tests/integration/markdown-injection.test.ts` | 10 | `markdown-injection.test.ts` (7), `packages/core/tests/sanitize-inline.test.ts` (the 3 `markdownLink` cases) | the tools called through the whole profile on the core; axios mock → fake `fetch` |
-| `55e6f57` (#616, D18) `tests/integration/sparql.test.ts` | 3 | `sparql-integration.test.ts` | the declared-length case uses a real `Response` whose body stream's `cancel` is watched, instead of a hand-built object; the endless body and the real gzip bomb as in ondata |
+| `55e6f57` (#616, D18) `tests/integration/sparql.test.ts` | 4 | `sparql-integration.test.ts` | the declared-length case uses a real `Response` whose body stream's `cancel` is watched, instead of a hand-built object; the endless body, the real gzip bomb and the body under the cap as in ondata |
 | `55e6f57` (#616, D18) `tests/unit/package-show-formatting.test.ts` | 1 changed | `package-show-formatting.test.ts` | ondata's changed expectation (the endpoint in inline code) |
 | `7c327d3` (#633, D18) `tests/integration/http-status-phrase.test.ts` | 6 of 7 (7 of 8 with `it.each`) | `http-status-phrase.test.ts` | every request through the core and a fake `fetch`; CKAN's `package_show` answer routed by URL instead of a mocked axios; ondata's separate Workers case is the same path here (D2, D9), so its 400 is the Node case's 400 |
 
@@ -173,9 +173,10 @@ failing with its line reverted. The parity check's `tools/list` comparison expec
 changes applied (`LIST_DEVIATIONS` in `parity.test.ts`); no recorded case's observation changes (no case reaches
 data.gov.au, Data.NSW, data.europa.eu as a CKAN server, `response_format` on `ckan_find_portals` or an object `q`).
 
-ondata's tests for D18 (2026-12-11): 19 ported (ondata's 20, its Workers status case folded into the Node one), all green, no expectation changed except the one ondata changed. Each
+ondata's tests for D18 (2026-12-11): 20 ported (ondata's 21, its Workers status case folded into the Node one), all green, no expectation changed except the one ondata changed. Each
 fails with the change reverted (the source of the profile set back, or the SPARQL cap removed), except the three
-`markdownLink` cases, which test the new core function itself. One expectation of ours changed as ondata's link did:
+`markdownLink` cases, which test the new core function itself, and `parses a streamed body under the cap`, which pins
+reading that already worked. One expectation of ours changed as ondata's link did:
 `portal-discovery.test.ts` reads `https://ckan.example.org/` (the URL as parsed, with its slash). The parity check's
 `package-search-or-md` case expects ondata's `09e8cdc` answer with exactly the dataset notes put on one line
 (`parity.test.ts`, D18). New tests below: the core's `maxResponseBytes` (+7), ondata's list kept where the core's
