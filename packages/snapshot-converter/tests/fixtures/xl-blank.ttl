@@ -1,4 +1,6 @@
-# SKOS-XL labels as blank nodes, written for the tests: a current one, a deprecated one, and one without a literal form.
+# SKOS-XL labels as blank nodes, written for the tests: a current one, a deprecated one (its text also a plain
+# alternative label in English, which goes, and in French and as a hidden label, which stay), and one without a
+# literal form.
 @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
 @prefix skosxl: <http://www.w3.org/2008/05/skos-xl#> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
@@ -7,4 +9,5 @@
 v:a a skos:Concept ;
     skosxl:prefLabel [ a skosxl:Label ; skosxl:literalForm "apples"@en ] ;
     skosxl:altLabel [ skosxl:literalForm "pomes"@en ; owl:deprecated true ] , [ a skosxl:Label ] ;
-    skos:altLabel "pomes"@en .
+    skos:altLabel "pomes"@en , "pomes"@fr ;
+    skos:hiddenLabel "pomes"@en .

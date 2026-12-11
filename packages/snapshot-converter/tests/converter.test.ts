@@ -267,14 +267,15 @@ describe("SKOS-XL labels", () => {
 
   it("reads blank label resources, and leaves out a deprecated one, its plain twin and one without a literal form", async () => {
     const { lines, counts } = (await collect(XL_BLANK)).build();
-    expect(lines).toEqual([{ uri: "http://example.org/b/a", prefLabel: { en: "apples" } }]);
+    expect(lines).toEqual([{ uri: "http://example.org/b/a", prefLabel: { en: "apples" }, altLabel: { fr: ["pomes"] }, hiddenLabel: { en: ["pomes"] } }]);
     expect(counts).toMatchObject({ xlLabels: 1, xlLabelsDropped: 2, plainLabelsDropped: 1 });
   });
 
-  it("gives the same lines when built twice, and matches the profile's own parser", async () => {
+  it("gives the same lines when built twice, takes no triple after building, and matches the profile's own parser", async () => {
     const c = await collect(XL_AG, "ntriples");
     const first = c.build();
     expect(c.build()).toEqual(first);
+    expect(() => c.add({ termType: "NamedNode", value: `${AG}c_1474` }, { termType: "NamedNode", value: "http://www.w3.org/2008/05/skos-xl#altLabel" }, { termType: "BlankNode", value: "late" })).toThrow(/already built/);
     const s = parseSnapshot(first.lines.map((l) => JSON.stringify(l)).join("\n"))!;
     const maize = s.byUri.get(`${AG}c_12332`)!;
     expect(maize.labels).toEqual({ en: "maize", es: "maíz", fr: "blé d'Inde" });
@@ -288,6 +289,8 @@ describe("SKOS-XL labels", () => {
     c.add(n(`${V}x`), n("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"), n("http://www.w3.org/2004/02/skos/core#Concept"));
     c.add(n(`${V}x`), n(`${XLNS}prefLabel`), { termType: "BlankNode", value: "b1" });
     c.add({ termType: "BlankNode", value: "b1" }, n(`${XLNS}literalForm`), { termType: "Literal", value: "x", language: "en" });
+    // Nor a deprecated named node like it for that blank label resource.
+    c.add(n("_:b1"), n("http://www.w3.org/2002/07/owl#deprecated"), { termType: "Literal", value: "true", language: "" });
     // A named node whose IRI looks like a blank node's key is another resource.
     c.add(n("_:b2"), n(`${XLNS}literalForm`), { termType: "Literal", value: "wrong", language: "en" });
     c.add(n(`${V}x`), n(`${XLNS}altLabel`), { termType: "BlankNode", value: "b2" });

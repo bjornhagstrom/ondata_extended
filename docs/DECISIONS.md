@@ -1798,10 +1798,11 @@ concept in its dump; EuroVoc's SKOS-XL dump states each label twice, also as a p
   and status, AGROVOC's term types). New counts in the meta file: `xlLabels`, `xlLabelsDropped` (deprecated or without
   a literal form) and `plainLabelsDropped`.
 - **Cap**: `--max-mb` sets the cap on the unpacked dump (512 MB by default), as AGROVOC's N-Triples is 1.09 GB.
-- **Memory**: a subject's maps are made only when it needs them, and a label resource is kept as a flat list of
-  language and text, let go once the labels are matched. Before that, every label resource with a date held three
-  maps: AGROVOC's peak RSS went from 2.86 GB to 2.05 GB, EuroVoc's from 1.1 GB to 740 MB (815 MB before SKOS-XL), same
-  output.
+- **Memory**: a subject's maps are made only when it needs them, a scheme's `dct:modified` is read from the subject's
+  own date instead of a second copy kept for every subject, and a label resource is kept as a flat list of language
+  and text, let go once all labels are matched (the collector then takes no more triples). Before that, every label resource with a date held three
+  maps: AGROVOC's peak RSS went from 2.86 GB to 1.8 GB, EuroVoc's from 1.1 GB to 740 to 790 MB (815 MB before
+  SKOS-XL), same output and the same scheme facts.
 - **Before/after** (rule 8): a dump with plain labels only gives the same file as before (the tests' samples, unchanged
   apart from the new counts). EuroVoc gives the same 7,398 concepts; 76 of them lose ended alternative labels (136
   labels, 74 of them German, the rest in 23 other languages), and nothing else changes. The converter's version string is unchanged: a run against an unchanged source (304) keeps the

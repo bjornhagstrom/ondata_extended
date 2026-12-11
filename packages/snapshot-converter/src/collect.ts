@@ -125,6 +125,8 @@ export class SkosCollector {
 
   /** One triple. Only named subjects count, except a SKOS-XL label resource, which may be a blank node. */
   add(subject: Term, predicate: Term, object: Term): void {
+    // SKOS-XL labels are matched once, by the first build; a triple added later could not be.
+    if (this.xlCounts) throw new Error("The data was already built; add every triple before building");
     if (predicate.termType !== "NamedNode") return;
     const p = predicate.value;
     const named = object.termType === "NamedNode";
@@ -186,7 +188,6 @@ export class SkosCollector {
       if ((dc === "title" || dc === "rights") && literal) this.schemeText(s, dc, object.language ?? "", object.value);
       // A named node or a literal; a blank node's label means nothing outside the file.
       if ((dc === "license" || dc === "creator" || dc === "publisher") && (named || literal)) this.schemeList(s, dc, object.value);
-      if (dc === "modified" && literal) this.schemeText(s, "modified", "", object.value);
       return;
     }
     if (p === CC_LICENSE && named) this.schemeList(s, "license", object.value);
@@ -246,7 +247,7 @@ export class SkosCollector {
         for (const key of keys) {
           const forms = this.xlLabels.get(key) ?? [];
           // A named label resource marked deprecated was recorded as a subject; a blank one apart.
-          const deprecated = this.xlDeprecated.has(key) || this.subjects.get(key)?.deprecated === true;
+          const deprecated = key.startsWith("_:") ? this.xlDeprecated.has(key) : this.subjects.get(key)?.deprecated === true;
           if (!forms.length || deprecated) {
             counts.xlLabelsDropped++;
             // Its plain twin goes too; a current label resource with the same text puts it back below.
@@ -279,7 +280,7 @@ export class SkosCollector {
     return [...this.subjects].filter(([, g]) => g.scheme).map(([uri]) => uri).sort();
   }
 
-  /** The snapshot lines, sorted by URI, and what was left out. */
+  /** The snapshot lines, sorted by URI, and what was left out. Building again gives the same; adding after it throws. */
   build(options: BuildOptions = {}): BuildResult {
     const xlCounts = this.resolveXl();
     const declared = this.schemes();
@@ -382,7 +383,8 @@ export class SkosCollector {
     // dct:title, else rdfs:label, else the scheme's own skos:prefLabel.
     const prefLabels = Object.fromEntries([...(this.subjects.get(uri)?.texts?.get("prefLabel") ?? [])].map(([l, v]) => [l, [...v].sort()[0]]));
     const title = Object.keys(obj("title")).length ? obj("title") : Object.keys(obj("label")).length ? obj("label") : prefLabels;
-    const modified = texts?.get("modified")?.get("");
+    // The first dct:modified, kept on every subject (a scheme's is not kept apart, as most subjects of a dump have one).
+    const modified = this.subjects.get(uri)?.modified;
     return {
       uri,
       title,
