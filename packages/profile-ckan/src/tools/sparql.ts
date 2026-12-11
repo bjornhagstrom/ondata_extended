@@ -3,21 +3,31 @@
  *
  * Ported from ondata/ckan-mcp-server src/tools/sparql.ts at 09e8cdc (MIT, see NOTICE.md), with ondata's
  * fix 3369eac (#593, 2026-11-12) ported ahead of the baseline: a `#` inside an IRI or string is not a
- * comment, a failed query carries the endpoint's own reason, a timeout says so (docs/test-parity.md, D14).
+ * comment, a failed query carries the endpoint's own reason, a timeout says so (docs/test-parity.md, D14);
+ * and with 55e6f57 (#616) and 7c327d3 (#633): an 8 MiB answer cap, cells kept on their line, the standard
+ * status phrase (D18).
  */
 
 import { z } from "zod";
 import type { EngineContext } from "@ondata-extended/profile-contract";
-import { formatError } from "@ondata-extended/core";
+import { formatError, sanitizeInline, ResponseTooLargeError } from "@ondata-extended/core";
 import { ResponseFormatSchema, ResponseFormat, defineTool } from "../types.js";
 import { getSparqlConfig } from "../utils/portal-config.js";
 import { fetchAsResponse } from "../utils/fetch.js";
+import { httpStatusPhrase } from "../utils/http.js";
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 1000;
 const TIMEOUT_MS = 15000;
 const ERROR_HEAD_BYTES = 4 * 1024;
 const MAX_REASON_LENGTH = 300;
+/**
+ * Most a SPARQL answer may weigh, decoded (ondata 55e6f57, #616, GHSA-3x8h). The endpoint is
+ * caller-chosen and may ignore LIMIT; output is cut at the character limit anyway, so more than
+ * this is never shown. Kept well under the core's cap: parsed JSON takes several times its size
+ * in memory, and a Workers isolate has 128 MB.
+ */
+export const SPARQL_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 interface SparqlBinding {
   type: string;
@@ -73,7 +83,7 @@ export async function querySparqlEndpoint(ctx: EngineContext, endpointUrl: strin
     "Accept": "application/sparql-results+json"
   };
   // ondata ran one 15 s timer across the POST and its GET fallback; here each request has 15 s (D11)
-  const opts = { timeoutMs: TIMEOUT_MS, userAgent: { fixed: "Mozilla/5.0 (compatible; CKAN-MCP-Server/1.0)" }, httpsOnly: true, timeoutStyle: "controller" as const, checksDnsFirst: true, errorBodyPrefixBytes: ERROR_HEAD_BYTES };
+  const opts = { timeoutMs: TIMEOUT_MS, userAgent: { fixed: "Mozilla/5.0 (compatible; CKAN-MCP-Server/1.0)" }, httpsOnly: true, timeoutStyle: "controller" as const, checksDnsFirst: true, errorBodyPrefixBytes: ERROR_HEAD_BYTES, maxResponseBytes: SPARQL_MAX_RESPONSE_BYTES };
 
   try {
     let response: Response;
@@ -104,12 +114,17 @@ export async function querySparqlEndpoint(ctx: EngineContext, endpointUrl: strin
     if (!response.ok) {
       const reason = await readErrorReason(response);
       throw new Error(
-        `SPARQL endpoint error (${response.status}): ${response.statusText}${reason ? `: ${reason}` : ""}`
+        `SPARQL endpoint error (${response.status}): ${httpStatusPhrase(response.status)}${reason ? `: ${reason}` : ""}`
       );
     }
 
     return (await response.json()) as SparqlResults;
   } catch (error) {
+    // ondata's text when the answer was found to be over 8 MiB, as ondata would refuse it; a body stopped by a lower
+    // cap of the deployment's before reaching 8 MiB keeps the core's message, which does not name 8 MiB.
+    if (error instanceof ResponseTooLargeError && error.bytes > SPARQL_MAX_RESPONSE_BYTES) {
+      throw new Error(`SPARQL response too large (over ${SPARQL_MAX_RESPONSE_BYTES} bytes). Add a LIMIT or select fewer variables.`, { cause: error });
+    }
     if (error instanceof Error && error.name === "AbortError") {
       throw new Error(
         `The endpoint did not answer within ${TIMEOUT_MS / 1000} seconds (timeout). Simplify the query (fewer VALUES, a LIMIT, no OPTIONAL over large sets) or retry later.`,
@@ -162,14 +177,13 @@ export function formatSparqlMarkdown(data: SparqlResults, endpointUrl: string): 
   }
 
   // Table header
-  md += `| ${vars.join(" | ")} |\n`;
+  md += `| ${vars.map(sanitizeInline).join(" | ")} |\n`;
   md += `| ${vars.map(() => "---").join(" | ")} |\n`;
 
   // Table rows
   for (const row of bindings) {
     const cells = vars.map(v => {
-      const val = row[v]?.value ?? "";
-      return val.replace(/\|/g, "\\|");
+      return sanitizeInline(row[v]?.value ?? "");
     });
     md += `| ${cells.join(" | ")} |\n`;
   }

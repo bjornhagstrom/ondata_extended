@@ -1,7 +1,8 @@
 /**
  * CKAN Analyze Datasets tool
  *
- * Ported from ondata/ckan-mcp-server src/tools/analyze.ts at 09e8cdc (MIT, see NOTICE.md).
+ * Ported from ondata/ckan-mcp-server src/tools/analyze.ts at 09e8cdc (MIT, see NOTICE.md), with
+ * errors kept on their line of ondata 55e6f57 (#616, D18).
  */
 
 import { z } from "zod";
@@ -68,7 +69,7 @@ export function formatAnalyzeDatasetsMarkdown(
         md += `- **Resource ID**: \`${sanitizeInline(resource.id)}\`\n`;
         if (resource.format) md += `- **Format**: ${sanitizeInline(resource.format)}\n`;
         if (error) {
-          md += `- **Error**: ${error}\n`;
+          md += `- **Error**: ${sanitizeInline(error)}\n`;
         } else if (schema) {
           md += `- **Total Records**: ${schema.total}\n`;
           const fields = schema.fields.filter(f => f.id !== '_id');

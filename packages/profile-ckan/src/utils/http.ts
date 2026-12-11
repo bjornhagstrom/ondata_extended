@@ -3,8 +3,8 @@
  *
  * Ported from ondata/ckan-mcp-server src/utils/http.ts at 09e8cdc (MIT, see NOTICE.md). The
  * error classes, `extractCkanErrorMessage`, `httpError` and `formatCkanError` are ondata's,
- * unchanged, plus the `datastore_search` 409 hint of ondata bbb4a26 (#603, D17) and the `"col"::float`
- * wording of 3369eac (D14). `makeCkanRequest` keeps ondata's fetch path (the one its Worker runs: identity
+ * unchanged, plus the `datastore_search` 409 hint of ondata bbb4a26 (#603, D17), the `"col"::float`
+ * wording of 3369eac (D14) and the standard status phrase of 7c327d3 (#633, `httpStatusPhrase`, D18). `makeCkanRequest` keeps ondata's fetch path (the one its Worker runs: identity
  * encoding, browser User-Agent with one honest retry for an Anubis page, 30 s timeout covering
  * the body, five redirect hops, result cache with ondata's TTL table) but sends through the
  * core HTTP client, which owns the SSRF guards, size caps, rate limit and Anubis retry.
@@ -79,8 +79,63 @@ export function extractCkanErrorMessage(body: unknown): string | null {
   return `${text.slice(0, MAX_CKAN_REASON_LENGTH)}… [${text.length - MAX_CKAN_REASON_LENGTH} more characters from the portal omitted]`;
 }
 
+/**
+ * Standard phrases for the statuses a portal or endpoint can answer with (RFC 9110, RFC 6585, RFC 7725),
+ * ondata's list (7c327d3, #633). Kept apart from the core's `reasonPhrase`, which names a few more
+ * statuses (423-425, 507, 508) where ondata says "Unknown error".
+ */
+const HTTP_STATUS_PHRASES: Record<number, string> = {
+  300: "Multiple Choices",
+  301: "Moved Permanently",
+  302: "Found",
+  303: "See Other",
+  304: "Not Modified",
+  307: "Temporary Redirect",
+  308: "Permanent Redirect",
+  400: "Bad Request",
+  401: "Unauthorized",
+  402: "Payment Required",
+  403: "Forbidden",
+  404: "Not Found",
+  405: "Method Not Allowed",
+  406: "Not Acceptable",
+  407: "Proxy Authentication Required",
+  408: "Request Timeout",
+  409: "Conflict",
+  410: "Gone",
+  411: "Length Required",
+  412: "Precondition Failed",
+  413: "Content Too Large",
+  414: "URI Too Long",
+  415: "Unsupported Media Type",
+  416: "Range Not Satisfiable",
+  417: "Expectation Failed",
+  421: "Misdirected Request",
+  422: "Unprocessable Content",
+  426: "Upgrade Required",
+  428: "Precondition Required",
+  429: "Too Many Requests",
+  431: "Request Header Fields Too Large",
+  451: "Unavailable For Legal Reasons",
+  500: "Internal Server Error",
+  501: "Not Implemented",
+  502: "Bad Gateway",
+  503: "Service Unavailable",
+  504: "Gateway Timeout",
+  505: "HTTP Version Not Supported",
+  511: "Network Authentication Required",
+};
+
+/**
+ * The standard phrase for a status, for error messages. `statusText` is never quoted: over
+ * HTTP/1.1 it is free text of any length, chosen by the server that answers.
+ */
+export function httpStatusPhrase(status: number): string {
+  return HTTP_STATUS_PHRASES[status] ?? "Unknown error";
+}
+
 /** Build the error for a non-2xx answer, quoting CKAN's own reason when it gave one. */
-function httpError(status: number, statusText: string, body: unknown, action: string, serverUrl: string): CkanApiError | CkanTransportError {
+function httpError(status: number, body: unknown, action: string, serverUrl: string): CkanApiError | CkanTransportError {
   // Cloudflare answers these itself when it cannot reach the origin, so `fetch` does not
   // throw and the status text is empty or "<none>" (#560). The portal was never reached.
   if ((status >= 520 && status <= 527) || status === 530) {
@@ -90,7 +145,7 @@ function httpError(status: number, statusText: string, body: unknown, action: st
   // the fact is kept and the name is ours: an arbitrary body is never reflected (GHSA-6f9w).
   const reason = extractCkanErrorMessage(body)
     ?? (typeof body === 'string' && body.endsWith(`Action name not known: ${action}`) ? `Action name not known: ${action}` : undefined);
-  return new CkanApiError(`CKAN API error (${status}): ${reason ?? (statusText || 'Unknown error')}`, status, action, serverUrl, reason);
+  return new CkanApiError(`CKAN API error (${status}): ${reason ?? httpStatusPhrase(status)}`, status, action, serverUrl, reason);
 }
 
 /**
@@ -329,8 +384,8 @@ export async function makeCkanRequest<T>(
     let body: unknown = null;
     try {
       if (response.text !== null) body = JSON.parse(response.text);
-    } catch { /* not JSON: fall back to the status text */ }
-    throw httpError(response.status, response.statusText, body, action, serverUrl);
+    } catch { /* not JSON: fall back to the status phrase */ }
+    throw httpError(response.status, body, action, serverUrl);
   }
 
   let decodedData: unknown = response.text;

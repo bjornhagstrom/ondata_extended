@@ -103,7 +103,7 @@ describe("ckan_find_portals", () => {
 
     const md = await callFindPortals({ country: "Italy" });
     expect(md.isError).toBeFalsy();
-    expect(md.content[0].text).toContain("| [No locale](https://ckan.example.org) | Italy | 2.10 | 100 |  | ✅ |");
+    expect(md.content[0].text).toContain("| [No locale](https://ckan.example.org/) | Italy | 2.10 | 100 |  | ✅ |");
     expect(md.content[0].text).not.toContain("null");
 
     const json = await callFindPortals({ country: "Italy", response_format: "json" });

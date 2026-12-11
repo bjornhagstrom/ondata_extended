@@ -1,14 +1,15 @@
 /**
  * CKAN Quality (MQA) tools for dati.gov.it
  *
- * Ported from ondata/ckan-mcp-server src/tools/quality.ts at 09e8cdc (MIT, see NOTICE.md).
+ * Ported from ondata/ckan-mcp-server src/tools/quality.ts at 09e8cdc (MIT, see NOTICE.md), with
+ * the standard status phrase in MQA errors of ondata 7c327d3 (#633, D18).
  */
 
 import { z } from "zod";
 import type { EngineContext } from "@ondata-extended/profile-contract";
 import { formatError } from "@ondata-extended/core";
 import { ResponseFormat, ResponseFormatSchema, defineTool } from "../types.js";
-import { makeCkanRequest, formatCkanError } from "../utils/http.js";
+import { makeCkanRequest, formatCkanError, httpStatusPhrase } from "../utils/http.js";
 import { fetchAsResponse } from "../utils/fetch.js";
 import { addDemoFooter } from "../utils/formatting.js";
 
@@ -585,7 +586,7 @@ async function fetchMetricsGraph(ctx: EngineContext, metricsUrl: string): Promis
   try {
     const response = await fetchMqa(ctx, metricsUrl);
     if (!response.ok) {
-      throw new Error(`${response.status} ${response.statusText}`);
+      throw new Error(`${response.status} ${httpStatusPhrase(response.status)}`);
     }
     try {
       return await response.json();
@@ -747,7 +748,7 @@ export async function getMqaQuality(
       continue;
     }
     if (!response.ok) {
-      throw new Error(`MQA API error: ${response.status} ${response.statusText}`);
+      throw new Error(`MQA API error: ${response.status} ${httpStatusPhrase(response.status)}`);
     }
 
     const payload = await response.json() as { result?: { results?: unknown[] } };

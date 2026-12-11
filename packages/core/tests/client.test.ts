@@ -238,6 +238,64 @@ describe("HttpClient against a live server", () => {
     await expect(client.request(`${base}/gzip-undeclared-bomb`, {}, PRIVATE)).rejects.toBeInstanceOf(ResponseTooLargeError);
   });
 
+  describe("maxResponseBytes: a lower body cap for one request", () => {
+    // Engine caps of 4 MiB, so every refusal below comes from the request's own cap.
+    const ROOMY = { maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024 };
+
+    it("stops a streamed body at the request's cap; the same body is read without it", async () => {
+      const client = new HttpClient(settings(ROOMY));
+      await expect(client.request(`${base}/chunked-big`, {}, { ...PRIVATE, maxResponseBytes: 8 * 1024 })).rejects.toBeInstanceOf(ResponseTooLargeError);
+      const res = await client.request(`${base}/chunked-big`, {}, PRIVATE);
+      expect(res.text!.length).toBe(40 * 1024);
+    });
+
+    it("refuses a declared size over the request's cap before reading the body", async () => {
+      const client = new HttpClient(settings({ maxResponseBytes: 64 * 1024 * 1024, maxDecompressedBytes: 64 * 1024 * 1024 }));
+      await expect(client.request(`${base}/declared-big`, {}, { ...PRIVATE, maxResponseBytes: 1024 })).rejects.toBeInstanceOf(ResponseTooLargeError);
+    });
+
+    it("counts decompressed bytes, declared gzip or not", async () => {
+      const client = new HttpClient(settings(ROOMY));
+      const opts = { ...PRIVATE, maxResponseBytes: 100 * 1024 };
+      await expect(client.request(`${base}/gzip-bomb`, {}, opts)).rejects.toBeInstanceOf(ResponseTooLargeError);
+      await expect(client.request(`${base}/gzip-undeclared-bomb`, {}, opts)).rejects.toBeInstanceOf(ResponseTooLargeError);
+    });
+
+    it("never raises the engine's cap", async () => {
+      const client = new HttpClient(settings({ maxResponseBytes: 8 * 1024 }));
+      await expect(client.request(`${base}/chunked-big`, {}, { ...PRIVATE, maxResponseBytes: 10 * 1024 * 1024 })).rejects.toBeInstanceOf(ResponseTooLargeError);
+    });
+
+    it("ignores a value that is not a positive number", async () => {
+      const client = new HttpClient(settings(ROOMY));
+      for (const bad of [0, 0.5, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+        const res = await client.request(`${base}/chunked-big`, {}, { ...PRIVATE, maxResponseBytes: bad });
+        expect(res.text!.length).toBe(40 * 1024);
+      }
+      // Nor does it lower the unpack cap of an undeclared gzip body to the wire cap.
+      const wide = new HttpClient(settings({ maxResponseBytes: 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024 }));
+      const res = await wide.request(`${base}/gzip-undeclared-bomb`, {}, { ...PRIVATE, maxResponseBytes: 0 });
+      expect(res.text!.length).toBe(2 * 1024 * 1024);
+    });
+
+    // The cap counts decoded bytes: between the engine's wire cap and its decompressed cap it still
+    // bounds the unpacking of an undeclared gzip body.
+    it("holds a cap above the wire cap but below the decompressed cap for an undeclared gzip body", async () => {
+      const client = new HttpClient(settings({ maxResponseBytes: 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024 }));
+      await expect(client.request(`${base}/gzip-undeclared-bomb`, {}, { ...PRIVATE, maxResponseBytes: 1.5 * 1024 * 1024 })).rejects.toBeInstanceOf(ResponseTooLargeError);
+      const res = await client.request(`${base}/gzip-undeclared-bomb`, {}, PRIVATE);
+      expect(res.text!.length).toBe(2 * 1024 * 1024);
+    });
+
+    it("does not serve an answer cached under a larger cap", async () => {
+      const client = new HttpClient(settings({ ...ROOMY, cache: new MemoryLruCache(10) }));
+      const cache = { ttlSeconds: 60 };
+      await client.request(`${base}/chunked-big`, {}, { ...PRIVATE, cache });
+      expect((await client.request(`${base}/chunked-big`, {}, { ...PRIVATE, cache })).fromCache).toBe(true);
+      await expect(client.request(`${base}/chunked-big`, {}, { ...PRIVATE, cache, maxResponseBytes: 8 * 1024 })).rejects.toBeInstanceOf(ResponseTooLargeError);
+    });
+  });
+
   it("keeps the bytes as they came when they only start like gzip", async () => {
     const res = await new HttpClient(settings()).request(`${base}/gzip-magic-only`, {}, PRIVATE);
     expect(res.text!.endsWith("AB")).toBe(true);

@@ -1875,3 +1875,30 @@ alternative labels; AGROVOC's 363.
   and TemaTres's term count; deprecation and language tags compared more narrowly than the converter -> the same;
   the testing notes and the smoke file's date did not name the new endpoint -> named; no live check of an ended label
   -> the `5860` smoke case.
+
+## 2026-12-11: ondata's security fix #616 and status phrases #633 ported first (upstream watch, issue #1)
+
+ondata/ckan-mcp-server has 109 commits between `c3d7dc0` and `619089c` (origin/main on 2026-12-11). Most are data
+updates (`chore(data):`), logs and releases. 27 touch code or tool text. Two of them come first, on their own branch,
+because they close holes our CKAN profile shares with ondata's code at `09e8cdc`:
+
+- **Ported: `55e6f57`** (#616, ondata's advisories GHSA-3x8h-9fx2-x647 and GHSA-r5rr-xv9x-8mj8, published):
+  - Portal, registry and endpoint strings stay on their Markdown line (`sanitizeInline`) in seven tools.
+  - `ckan_find_portals` builds its links with `markdownLink`. It is a generic Markdown helper, so it went into the core
+    next to `sanitizeInline`, byte for byte as ondata's.
+  - A SPARQL answer is refused past 8 MiB decoded. Our core already capped every body at 32 MiB (D11). The lower cap
+    needed a new per-request option in the contract, `FetchOptions.maxResponseBytes`. It counts decoded bytes and can
+    only lower the engine's caps (the wire cap, and the decompressed cap for gzip the server did not declare). It is
+    part of the cache key, so an answer cached under a larger cap is never served under a smaller one.
+    The refusal reads as ondata's.
+- **Ported: `7c327d3`** (#633): error messages name the standard phrase for a status, never the phrase the server
+  sent: CKAN, SPARQL, MQA and the registry. The core has its own phrase table (`reasonPhrase`), but it names five
+  statuses ondata's does not (423 to 425, 507, 508). Rule 4 asks for ondata's text, so the profile keeps ondata's list
+  (`httpStatusPhrase`). We reported the free-text phrase to ondata ourselves.
+- Deviation D18, with the parity case `package-search-or-md` checked against ondata's answer with exactly the notes
+  change applied. 20 ondata tests ported (ondata's Workers status case is the Node case here) (`docs/test-parity.md`).
+- **Not yet ported**, each its own round later. The watch baseline stays at `c3d7dc0` until they are done or dismissed:
+  - CKAN error hints and behaviour: #608, #611, #617, #622 to #625, #629, #630.
+  - `CKAN_AUDIT_LOG` (#606).
+  - The Worker's fair-use instructions (#607) and per-IP rate limit (#609).
+  - From italianparliament-mcp: `destructiveHint=false` (#130) and `rss_url` (#121).

@@ -73,6 +73,7 @@ export {
   cappedStructured,
   formatError,
   sanitizeInline,
+  markdownLink,
   wrapUntrusted,
   safeUrlText,
   formatDate,

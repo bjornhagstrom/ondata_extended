@@ -1,11 +1,12 @@
 /**
  * CKAN Status tools
  *
- * Ported from ondata/ckan-mcp-server src/tools/status.ts at 09e8cdc (MIT, see NOTICE.md).
+ * Ported from ondata/ckan-mcp-server src/tools/status.ts at 09e8cdc (MIT, see NOTICE.md), with
+ * the portal fields kept on their line of ondata 55e6f57 (#616, D18).
  */
 
 import { z } from "zod";
-import { cappedStructured } from "@ondata-extended/core";
+import { cappedStructured, sanitizeInline } from "@ondata-extended/core";
 import { makeCkanRequest, formatCkanError, CkanApiError, CkanTransportError } from "../utils/http.js";
 import { addDemoFooter, SHRINKABLE_KEYS } from "../utils/formatting.js";
 import { getPortalSparqlConfig, getPortalHvdConfig, getPortalMigration } from "../utils/portal-config.js";
@@ -15,13 +16,13 @@ export function formatStatusMarkdown(result: { ckan_version?: string; site_title
   const sparql = getPortalSparqlConfig(serverUrl);
   const sparqlLine = sparql ? `**SPARQL Endpoint**: ${sparql.endpoint_url}\n` : "";
   const hvdLine = hvdCount !== undefined ? `**HVD Datasets**: ${hvdCount}\n` : "";
-  const localeLine = result.locale_default ? `**Portal Locale**: ${result.locale_default}\n` : "";
+  const localeLine = result.locale_default ? `**Portal Locale**: ${sanitizeInline(result.locale_default)}\n` : "";
   return `# CKAN Server Status\n\n` +
     `**Server**: ${serverUrl}\n` +
     `**Status**: ✅ Online\n` +
-    `**CKAN Version**: ${result.ckan_version || 'Unknown'}\n` +
-    `**Site Title**: ${result.site_title || 'N/A'}\n` +
-    `**Site URL**: ${result.site_url || 'N/A'}\n` +
+    `**CKAN Version**: ${sanitizeInline(result.ckan_version || 'Unknown')}\n` +
+    `**Site Title**: ${sanitizeInline(result.site_title || 'N/A')}\n` +
+    `**Site URL**: ${sanitizeInline(result.site_url || 'N/A')}\n` +
     localeLine +
     sparqlLine +
     hvdLine;

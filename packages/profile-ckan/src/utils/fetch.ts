@@ -32,6 +32,8 @@ export interface DirectFetchOptions {
   checksDnsFirst?: boolean;
   /** Keep only the head of an error body (the core's `errorBodyPrefixBytes`). */
   errorBodyPrefixBytes?: number;
+  /** The most a 2xx body may weigh, below the core's cap (ondata's SPARQL cap, #616). */
+  maxResponseBytes?: number;
 }
 
 export async function fetchAsResponse(ctx: EngineContext, url: string, init: RequestInit, opts: DirectFetchOptions): Promise<Response> {
@@ -48,7 +50,8 @@ export async function fetchAsResponse(ctx: EngineContext, url: string, init: Req
       maxHops: 3,
       ...(opts.httpsOnly ? { httpsOnly: true } : {}),
       ...(opts.fixedUpstream ? { fixedUpstream: true } : {}),
-      ...(opts.errorBodyPrefixBytes !== undefined ? { errorBodyPrefixBytes: opts.errorBodyPrefixBytes } : {})
+      ...(opts.errorBodyPrefixBytes !== undefined ? { errorBodyPrefixBytes: opts.errorBodyPrefixBytes } : {}),
+      ...(opts.maxResponseBytes !== undefined ? { maxResponseBytes: opts.maxResponseBytes } : {})
     });
   } catch (error) {
     throw asFetchError(error, url, opts);

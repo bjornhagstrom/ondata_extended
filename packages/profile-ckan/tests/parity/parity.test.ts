@@ -17,6 +17,7 @@ import type { ParityCase } from "./cases.js";
 import { ONDATA_COMMIT, ondataAvailable, ondataClient, ondataNodeClient, type McpCaller, type Observed } from "./ondata.js";
 import { replayingFetch, unusedExchanges, type RecordedExchange } from "./replay.js";
 import { ourClient, implemented } from "./ours.js";
+import { sanitizeInline } from "@ondata-extended/core";
 
 const DIR = join(import.meta.dirname, "recorded");
 interface Recording { case: ParityCase; ondata: string; recordedAt: string; output: Observed; exchanges: RecordedExchange[] }
@@ -94,6 +95,23 @@ for (const caseId of ["sparql-bad-query-md", "sparql-bad-query-json"]) {
     }
   };
 }
+
+/**
+ * D18: ondata's 55e6f57 (#616, GHSA-r5rr), ported ahead of the baseline, keeps a dataset's notes in
+ * `ckan_package_search` on their bullet line (`sanitizeInline`: line breaks become one space). The
+ * description is the only part allowed to change; everything else is ondata's.
+ */
+DEVIATIONS["package-search-or-md"] = {
+  id: "D18",
+  check(ours, theirs) {
+    const description = /(- \*\*Description\*\*: )([\s\S]*?)(?=\n- \*\*(?:Tags|Resources)\*\*: )/g;
+    // The recorded answer has multi-line notes, or this case would not test the change.
+    expect([...theirs.text.matchAll(description)].some((m) => /[\r\n]/.test(m[2]))).toBe(true);
+    expect(ours.isError).toBe(theirs.isError);
+    expect(ours.extra).toEqual(theirs.extra);
+    expect(ours.text).toBe(theirs.text.replace(description, (_m, head: string, notes: string) => head + sanitizeInline(notes)));
+  }
+};
 
 /**
  * Tool list entries that differ from ondata's at 09e8cdc on purpose: each gives ondata's entry
