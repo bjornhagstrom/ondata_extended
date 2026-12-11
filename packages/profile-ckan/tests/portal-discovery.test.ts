@@ -210,10 +210,15 @@ describe("ckan_find_portals", () => {
     // Not in ondata: on Workers a download whose request ended can stay unsettled for good. A later call waits on it
     // only until its deadline, and a download past the deadline is started again.
     it("does not wait for good on a shared download that never settles", async () => {
-      __setSharedDownloadWaitForTests(50);
+      __setSharedDownloadWaitForTests(200);
       try {
         let calls = 0;
-        const fetchMock = vi.fn().mockImplementation(() => (calls++ === 0 ? new Promise<Response>(() => {}) : Promise.resolve(registry())));
+        // The first download never settles on its own; it honours the abort so no core timer is left armed.
+        const hang = (_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        });
+        const fetchMock = vi.fn().mockImplementation((input: unknown, init?: RequestInit) =>
+          (calls++ === 0 ? hang(input, init) : Promise.resolve(registry())));
         vi.stubGlobal("fetch", fetchMock);
         client = await ckanClient();
 
@@ -224,9 +229,39 @@ describe("ckan_find_portals", () => {
         expect(waiting.content[0].text).toContain("datashades.info did not answer in time");
         expect(fetchMock).toHaveBeenCalledTimes(1);
 
+        await new Promise((resolve) => setTimeout(resolve, 20)); // clearly past the deadline
         const fresh = await callFindPortals({ country: "Italy" });
         expect(fresh.isError).toBeFalsy();
         expect(fresh.content[0].text).toContain("dati.comune.milano.it");
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      } finally {
+        __setSharedDownloadWaitForTests(null);
+      }
+    });
+
+    // Not in ondata: a replaced download that settles late does not drop the download that replaced it, so a call
+    // arriving after that still shares the newer one.
+    it("a replaced download settling late leaves its successor shared", async () => {
+      __setSharedDownloadWaitForTests(200);
+      try {
+        const delays = [260, 150]; // the first download settles after the second has started
+        const fetchMock = vi.fn().mockImplementation(() => {
+          const ms = delays.shift() ?? 0;
+          return new Promise<Response>((resolve) => setTimeout(() => resolve(registry()), ms));
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        client = await ckanClient();
+        const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        void callFindPortals({ country: "Italy" }); // t=0: download 1, settles at about 260 ms
+        await sleep(220);
+        const second = callFindPortals({ country: "Italy" }); // download 1 is past its 200 ms: download 2, to 370 ms
+        await sleep(70);
+        const third = callFindPortals({ country: "Italy" }); // download 1 has settled: shares download 2
+        const [b, c] = await Promise.all([second, third]);
+
+        expect(b.isError).toBeFalsy();
+        expect(c.isError).toBeFalsy();
         expect(fetchMock).toHaveBeenCalledTimes(2);
       } finally {
         __setSharedDownloadWaitForTests(null);

@@ -1912,11 +1912,14 @@ commits from 2026-11-21 to 2026-12-10, ported with their tests (deviation D19, `
   argument says so; a bare `*` in `ckan_package_search` is sent as `*:*`.
 - `856e8ce` (#611): `ckan_find_portals` serves the last good registry list, with its date, when datashades.info fails.
   ondata kept one download at a time and its cache in the module. Here the cache belongs to the engine, so the shared
-  download stays in the module and each caller writes the result to its own engine's cache.
+  download stays in the module and each caller writes the result to its own engine's cache. Ours: no caller waits
+  more than 20 s on a download another caller started, and an older one is replaced, since on Workers a download
+  whose request ended can stay unsettled for good (ondata's module promise has no deadline).
 - `fead8c9` (#617): an API path copied into `server_url` is dropped.
 - `0dc8ce9` (#622), `17196f1` (#623), `f6df426` (#624, #625), `dbe5bc2` (#629): clearer errors for the full-text row
   limit, a 404 on search, a 200 answer that is not CKAN, and refused SQL functions.
   `formatCkanError`, `describeNonCkanBody`, `CkanNotApiError` and the rewrite table are byte for byte ondata's at `619089c`.
+  Ours: the body is trimmed before it is parsed, as ondata's decoder does, so whitespace reads as an empty answer.
 - `294145e` (#630): `ckan_status_show` answers online when only `status_show` is refused and a search works.
 
 28 ondata tests ported, and the expectations ondata changed in three tests (`0dc8ce9`, `f6df426`, `dbe5bc2`) changed here too. One test is sharpened: the

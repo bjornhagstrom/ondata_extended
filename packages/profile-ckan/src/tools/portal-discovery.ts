@@ -119,7 +119,8 @@ async function fetchPortals(ctx: EngineContext): Promise<{ portals: DatashadesPo
     if (Array.isArray(cached)) return { portals: cached as DatashadesPortal[] };
   }
 
-  if (!inflightFetch || Date.now() - inflightFetch.startedAt > sharedDownloadWaitMs) {
+  // A download with no wait left is as good as gone: start a new one.
+  if (!inflightFetch || Date.now() - inflightFetch.startedAt >= sharedDownloadWaitMs) {
     const entry = {
       startedAt: Date.now(),
       promise: refreshPortals(ctx).finally(() => {
