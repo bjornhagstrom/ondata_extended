@@ -15,7 +15,7 @@
 
 import type { EngineContext } from "@ondata-extended/profile-contract";
 import { ResponseTooLargeError, TransportError } from "@ondata-extended/core";
-import { getPortalApiUrlForHostname, getPortalApiPath, getPortalMigration } from "./portal-config.js";
+import { getPortalApiUrlForHostname, getPortalApiPath, getPortalMigration, stripApiPath } from "./portal-config.js";
 
 export interface MakeCkanRequestOptions {
   cache?: boolean;
@@ -319,6 +319,7 @@ export async function makeCkanRequest<T>(
 ): Promise<T> {
   // CKAN portals on a configured private host are allowed (ondata's validateServerUrl).
   ctx.http.validateUrl(serverUrl, { allowPrivateHosts: true });
+  serverUrl = stripApiPath(serverUrl);
 
   let resolvedServerUrl = serverUrl;
   try {
