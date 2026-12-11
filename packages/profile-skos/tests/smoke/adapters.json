@@ -1,5 +1,5 @@
 {
-  "about": "Known answers for the SKOS profile's Skosmos and KB adapters against the live services: three Skosmos installations (Finto's YSO, UNESCO's own UNESCO Thesaurus, FAO's AGROVOC), id.kb.se's Svenska ämnesord, EuroVoc over the EU Publications Office's SPARQL endpoint, and AGROVOC over FAO's SPARQL endpoint. Run with: npm run smoke:skos-adapters. Each case calls one tool through MCP and checks which concept comes back. Answers confirmed live on 2026-12-07.",
+  "about": "Known answers for the SKOS profile's Skosmos and KB adapters against the live services: three Skosmos installations (Finto's YSO, UNESCO's own UNESCO Thesaurus, FAO's AGROVOC), id.kb.se's Svenska ämnesord, EuroVoc over the EU Publications Office's SPARQL endpoint, and AGROVOC over FAO's SPARQL endpoint. Run with: npm run smoke:skos-adapters. Each case calls one tool through MCP and checks which concept comes back. Answers confirmed live on 2026-12-07; the AGROVOC-over-SPARQL cases and the ended EuroVoc label on 2026-12-11.",
   "vocabularies": [
     { "id": "yso", "baseUrl": "https://api.finto.fi/rest/v1/yso/", "ext": { "adapter": "skosmos", "conceptUriBase": "http://www.yso.fi/onto/yso/", "defaultLang": "en" } },
     { "id": "sao", "baseUrl": "https://id.kb.se/term/sao", "ext": { "adapter": "kb" } },
@@ -71,6 +71,7 @@
     { "name": "eurovoc random concept", "tool": "vocab_random_concept", "args": { "vocab": "eurovoc" }, "expect": { "jsonPath": "concept.uri", "startsWith": "http://eurovoc.europa.eu/" } },
     { "name": "eurovoc unknown concept", "tool": "vocab_get_concept", "args": { "vocab": "eurovoc", "id": "9999999999" }, "expect": { "isError": true, "textContains": "No concept with id" } },
 
+    { "name": "eurovoc ended label left out", "tool": "vocab_get_concept", "args": { "vocab": "eurovoc", "id": "5860" }, "expect": { "jsonPath": "concept.altLabels", "hasValue": "Republiken Tjeckien", "lacksValue": "die Tschechische Republik" } },
     { "name": "agrovoc over SPARQL scheme info", "tool": "vocab_scheme_info", "args": { "vocab": "agrovoc-sparql" }, "expect": { "jsonPath": "scheme.title", "equals": "AGROVOC" } },
     { "name": "agrovoc over SPARQL search", "tool": "vocab_search_concepts", "args": { "vocab": "agrovoc-sparql", "query": "maize" }, "expect": { "jsonPath": "concepts", "firstId": "c_12332" } },
     { "name": "agrovoc over SPARQL concept", "tool": "vocab_get_concept", "args": { "vocab": "agrovoc-sparql", "id": "c_12332" }, "expect": { "jsonPath": "concept.prefLabel", "equals": "maize" } },

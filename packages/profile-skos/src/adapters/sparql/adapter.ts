@@ -108,15 +108,16 @@ function pick(labels: Label[], lang: string): Label | undefined {
 const labelFrom = (b: Row[string]): Label | undefined =>
   b && b.type !== "uri" && b.type !== "bnode" ? { value: b.value, ...(b["xml:lang"] ? { lang: b["xml:lang"] } : {}) } : undefined;
 
-/** `owl:deprecated` given as true: `true` (AGROVOC) or `1` (EuroVoc), as xsd:boolean or plain. */
-const isTrue = (b: Row[string]) => !!b && b.type !== "uri" && b.type !== "bnode" && (b.value === "true" || b.value === "1");
+/** `owl:deprecated` given as true: `true` (AGROVOC) or `1` (EuroVoc), as xsd:boolean or plain, as the converter reads it. */
+const isTrue = (b: Row[string]) => !!b && b.type !== "uri" && b.type !== "bnode" && /^(true|1)$/i.test(b.value.trim());
 
 /**
  * A concept's labels of one property from its plain and SKOS-XL rows: the plain ones, without those that only a
- * deprecated label resource states (same language and text), then the current SKOS-XL ones not already there.
+ * deprecated label resource states (same language, in any case, and text), then the current SKOS-XL ones not already
+ * there. `keepEnded`: deprecated label resources count as current ones.
  */
 function mergedLabels(rows: Row[], prop: (typeof LABEL_PROPERTIES)[number], keepEnded = false): Label[] {
-  const key = (l: Label) => `${l.lang ?? ""}\u0000${l.value}`;
+  const key = (l: Label) => `${(l.lang ?? "").toLowerCase()}\u0000${l.value}`;
   const current = new Map<string, Label>();
   const ended = new Set<string>();
   const plain: Label[] = [];
@@ -125,8 +126,8 @@ function mergedLabels(rows: Row[], prop: (typeof LABEL_PROPERTIES)[number], keep
     if (!l) continue;
     if (r.p?.value === `${SKOS}${prop}`) plain.push(l);
     else if (r.p?.value === `${SKOSXL}${prop}`) {
-      if (isTrue(r.d)) { if (!keepEnded) ended.add(key(l)); }
-      else current.set(key(l), l);
+      if (isTrue(r.d) && !keepEnded) ended.add(key(l));
+      else if (!current.has(key(l))) current.set(key(l), l);
     }
   }
   const kept = plain.filter((l) => current.has(key(l)) || !ended.has(key(l)));

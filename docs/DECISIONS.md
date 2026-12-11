@@ -1856,10 +1856,22 @@ alternative labels; AGROVOC's 363.
   deprecated label: EuroVoc's `5860` (Czechia) no longer shows the German alternative label "die Tschechische
   Republik"; `5757` and `5430` (NAFTA) show the same labels as before. The recordings are unchanged (they have no
   SKOS-XL rows, so the answers from them are the same).
-- **Smoke**: `tests/smoke/adapters.json` adds AGROVOC over SPARQL (5 cases: scheme, search, concept, broader, top).
-  Run live on 2026-12-11: 60/60.
+- **Smoke**: `tests/smoke/adapters.json` adds AGROVOC over SPARQL (5 cases: scheme, search, concept, broader, top) and
+  EuroVoc's `5860` with its Swedish alternative label and without the ended German one (new checks `hasValue` and
+  `lacksValue`; the case fails with the adapter before this change). Run live on 2026-12-11: 60/60 before the review,
+  the new case after it.
 - **Not done**: SKOS-XL in search and suggestions (for an endpoint with SKOS-XL labels only); notes stated as resources
   (AGROVOC's definitions, `rdf:value`), so AGROVOC's concepts have no definitions over SPARQL either.
-- **Tests**: sparql.test.ts (29): ended labels left out with their plain twins (`1` and `true`), kept when a current
+- **Tests**: sparql.test.ts (31): ended labels left out with their plain twins (`1` and `true`), kept when a current
   label resource states them, kept for another property or language, a label only in SKOS-XL added, `false` not ended,
-  a concept with only SKOS-XL labels, a concept whose preferred labels are all ended shown as stated.
+  a concept with only SKOS-XL labels, a concept whose preferred labels are all ended shown as stated (also labels
+  stated only in SKOS-XL), deprecation read in any case and language tags matched in any case, as the converter does.
+- **User documentation**: `docs/vocabulary-data.md`, new, says per source what an answer leaves out or changes from
+  the vocabulary's own data.
+- **Reviewed**: mcp-reviewer, 2026-12-11: no blocker. Fixed: an ended concept's labels stated only in SKOS-XL were
+  dropped although the rule says all are shown -> kept, tested; the new page said other preferred labels are in the
+  JSON answer (no source returns them) and that answers are never cut mid-value (true for JSON only) -> corrected,
+  with the label choice per source, the SPARQL and KB hit limits, suggestions' start match, the snapshot's HTML notes
+  and TemaTres's term count; deprecation and language tags compared more narrowly than the converter -> the same;
+  the testing notes and the smoke file's date did not name the new endpoint -> named; no live check of an ended label
+  -> the `5860` smoke case.

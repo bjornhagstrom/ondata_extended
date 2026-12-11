@@ -43,7 +43,7 @@ Development is local; the test Workers run on Cloudflare. Ports used by `wrangle
 are not fixed (**open**). The live smoke target for SKOS, begrepp.hagstrom.nu, is the maintainer's own instance and
 read-only; live CKAN portals are third parties, so live smoke runs nightly and before release only, never in a loop
 (`docs/DECISIONS.md`). The SKOS adapters' live smoke (`npm run smoke:skos-adapters`: Finto, id.kb.se, UNESCO's and
-FAO's Skosmos, the Publications Office's SPARQL endpoint for EuroVoc) is against third parties too: on request and
+FAO's Skosmos, the Publications Office's SPARQL endpoint for EuroVoc, FAO's SPARQL endpoint for AGROVOC) is against third parties too: on request and
 before a release that changes the adapters, paced, never in a loop or in `npm run check`. No browser tests yet, although the vocabulary host's landing page has language files (en/sv)
 and the private services have login pages (Status, below).
 

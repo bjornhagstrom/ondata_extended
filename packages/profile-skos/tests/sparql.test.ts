@@ -227,6 +227,33 @@ describe("the SPARQL adapter", () => {
     expect([concept.prefLabel, concept.altLabels]).toEqual(["European Monitoring Centre for Drugs and Drug Addiction", [{ value: "EMCDDA", lang: "en" }]]);
   });
 
+  it("shows an ended concept's labels stated only in SKOS-XL too", async () => {
+    const X = "http://www.w3.org/2008/05/skos-xl#";
+    const ended = { type: "typed-literal", value: "1", datatype: "http://www.w3.org/2001/XMLSchema#boolean" };
+    overrides.set("concept", () => results(["p", "o", "d"], [
+      { p: { type: "uri", value: "http://www.w3.org/2004/02/skos/core#inScheme" }, o: { type: "uri", value: SCHEME } },
+      { p: { type: "uri", value: `${X}prefLabel` }, o: { type: "literal", value: "EMCDDA", "xml:lang": "en" }, d: ended },
+      { p: { type: "uri", value: `${X}altLabel` }, o: { type: "literal", value: "drugs centre", "xml:lang": "en" }, d: ended }
+    ]));
+    overrides.set("path", () => results(["a", "b"], []));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "5757" });
+    expect([concept.prefLabel, concept.altLabels]).toEqual(["EMCDDA", [{ value: "drugs centre", lang: "en" }]]);
+  });
+
+  it("reads deprecation in any case and matches a label's language in any case, as the converter does", async () => {
+    const S = "http://www.w3.org/2004/02/skos/core#";
+    const X = "http://www.w3.org/2008/05/skos-xl#";
+    overrides.set("concept", () => results(["p", "o", "d"], [
+      { p: { type: "uri", value: `${S}inScheme` }, o: { type: "uri", value: SCHEME } },
+      { p: { type: "uri", value: `${S}prefLabel` }, o: { type: "literal", value: "lorry", "xml:lang": "en-GB" } },
+      { p: { type: "uri", value: `${S}altLabel` }, o: { type: "literal", value: "motor lorry", "xml:lang": "en-GB" } },
+      { p: { type: "uri", value: `${X}altLabel` }, o: { type: "literal", value: "motor lorry", "xml:lang": "en-gb" }, d: { type: "literal", value: " TRUE " } }
+    ]));
+    overrides.set("path", () => results(["a", "b"], []));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "c_1" });
+    expect([concept.prefLabel, concept.altLabels]).toEqual(["lorry", []]);
+  });
+
   it("reads a concept whose labels are only in SKOS-XL", async () => {
     const X = "http://www.w3.org/2008/05/skos-xl#";
     overrides.set("concept", () => results(["p", "o", "d"], [
