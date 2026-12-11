@@ -23,6 +23,9 @@ scripts/smoke-vocab.mjs`. The rest of this page describes the one-service Worker
   `packages/host-vocab/wrangler.toml`). Today: `svada`, `https://begrepp.hagstrom.nu/`. A tool call naming any
   other host is refused before a request is sent.
 
+- **What an answer is:** how the answers can differ from the vocabulary's own data (labels, cuts, what is left out):
+  `docs/vocabulary-data.md`.
+
 ## Connecting
 
 - **Claude (claude.ai, Claude Desktop):** Settings, Connectors, Add custom connector, URL
