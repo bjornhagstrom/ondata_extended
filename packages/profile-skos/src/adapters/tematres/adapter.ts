@@ -98,7 +98,12 @@ function ref(row: Record<string, unknown>, base: string, idKey = "term_id"): Con
   return { id, uri: `${base}${id}`, prefLabel: String(row.string ?? ""), ...(lang ? { lang } : {}) };
 }
 
-/** Target-vocabulary tag → SKOS mapping property, as TemaTres' own export does (fun.xml.php:1584). */
+/**
+ * Target-vocabulary tag → SKOS mapping property, as TemaTres' own export does (fun.xml.php:466 and 1584). The tag is
+ * the short name an administrator gives the target vocabulary ("tag for the reference", e.g. an acronym), so it is
+ * usually none of these words and the mapping is exact: TemaTres's default, kept so the live answer and a snapshot made
+ * from the export agree.
+ */
 function targetMappingType(tag: unknown): Mapping["type"] {
   const t = String(tag ?? "").toLowerCase();
   if (t === "partial") return "unknown"; // TemaTres would write skos:partialMatch, which SKOS does not define

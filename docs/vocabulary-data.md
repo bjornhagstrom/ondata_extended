@@ -34,7 +34,9 @@ changed, left out or cut on the way, so an answer can be read for what it is. Th
   through its web service, so there they show as alternative labels. TemaTres's own search may also match one.
 - The preferred label is the term TemaTres gives, in the vocabulary's one language.
 - Relations other than broader, narrower and related, and TemaTres's own codes, are kept under `ext.tematres`, not in
-  the SKOS fields. A mapping marked as partial has the type `unknown`.
+  the SKOS fields. A mapping to a term in another vocabulary is an exact match unless the target vocabulary's tag in
+  TemaTres names another type (close, related, broad, narrow), as TemaTres's own SKOS export does; one tagged partial
+  has the type `unknown`.
 - `vocab_scheme_info` gives TemaTres's `termCount`, which counts terms (preferred and alternative), not concepts; it
   gives no concept count unless the vocabulary has a snapshot. The administrator's e-mail address is not given.
 
