@@ -6,7 +6,7 @@
 // (a `Headers` object, read through `fetchedHeaders`) instead of a plain header object. The
 // expected values are ondata's.
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { formatSparqlMarkdown, formatSparqlJson, querySparqlEndpoint as querySparqlEndpointWithCtx, validateSelectQuery, injectLimit } from '../src/tools/sparql.js';
+import { formatSparqlMarkdown, formatSparqlJson, querySparqlEndpoint as querySparqlEndpointWithCtx, validateSelectQuery, injectLimit, SPARQL_MAX_RESPONSE_BYTES } from '../src/tools/sparql.js';
 import { __setDnsResolverForTests, summarizeToolError } from '@ondata-extended/core';
 import { ckanContext, fetchedHeaders } from './helpers.js';
 
@@ -245,6 +245,83 @@ describe('sparql_query', () => {
       await expect(
         querySparqlEndpoint('https://data.europa.eu/sparql', 'SELECT * WHERE { }')
       ).rejects.toThrow('Network failure');
+    });
+
+    // GHSA-3x8h (ondata 55e6f57, #616, D18): a hostile endpoint must not be able to buffer an
+    // unbounded body. Reach: a real `Response` with a declared length and a body whose `cancel` is
+    // watched, instead of ondata's hand-built object (the core reads the body stream).
+    it('rejects a response whose Content-Length exceeds the cap', async () => {
+      const cancel = vi.fn();
+      const body = new ReadableStream<Uint8Array>({ pull() { /* never sends: the cap must decide first */ }, cancel });
+      (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(new Response(body, {
+        status: 200,
+        statusText: 'OK',
+        headers: { 'content-length': String(SPARQL_MAX_RESPONSE_BYTES + 1) }
+      }));
+
+      await expect(
+        querySparqlEndpoint('https://data.europa.eu/sparql', 'SELECT * WHERE { }')
+      ).rejects.toThrow('SPARQL response too large');
+      // The refused body is released, not left open on the endpoint's connection.
+      expect(cancel).toHaveBeenCalled();
+    });
+
+    it('stops reading a body without Content-Length once it passes the cap', async () => {
+      const chunk = new Uint8Array(1024 * 1024).fill(0x20);
+      let sent = 0;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          // Endless: the reader has to stop on its own.
+          sent += chunk.byteLength;
+          controller.enqueue(chunk);
+        }
+      });
+      (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(new Response(body, { status: 200 }));
+
+      await expect(
+        querySparqlEndpoint('https://data.europa.eu/sparql', 'SELECT * WHERE { }')
+      ).rejects.toThrow('SPARQL response too large');
+      expect(sent).toBeLessThanOrEqual(SPARQL_MAX_RESPONSE_BYTES + 2 * chunk.byteLength);
+    });
+
+    // Real fetch, real gzip: the cap counts decoded bytes, so a small compressed body
+    // that inflates past it is refused too.
+    it('stops a gzip bomb by its decoded size', async () => {
+      const { createServer } = await import('node:http');
+      const { gzipSync } = await import('node:zlib');
+      const bomb = gzipSync(Buffer.alloc(SPARQL_MAX_RESPONSE_BYTES * 2, 0x20));
+      const server = createServer((_req, res) => {
+        res.writeHead(200, { 'content-type': 'application/sparql-results+json', 'content-encoding': 'gzip' });
+        res.end(bomb);
+      });
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+      const port = (server.address() as { port: number }).port;
+      const realFetch = (await import('undici')).fetch;
+      // Send the request to the local server; drop the pinned dispatcher, which would
+      // connect to the fake public address the DNS stub returns.
+      (fetch as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+        (_url: string, init: Record<string, unknown>) => {
+          const { dispatcher: _d, ...rest } = init ?? {};
+          return realFetch(`http://127.0.0.1:${port}/`, rest as never);
+        }
+      );
+      try {
+        expect(bomb.byteLength).toBeLessThan(SPARQL_MAX_RESPONSE_BYTES);
+        await expect(
+          querySparqlEndpoint('https://data.europa.eu/sparql', 'SELECT * WHERE { }')
+        ).rejects.toThrow('SPARQL response too large');
+      } finally {
+        server.close();
+      }
+    });
+
+    // Not in ondata: the cap is this call's only. The same body under the core's own cap is read.
+    it('reads a body just under the cap', async () => {
+      const pad = ' '.repeat(SPARQL_MAX_RESPONSE_BYTES - 200);
+      (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(new Response(`${pad}{"head":{"vars":[]},"results":{"bindings":[]}}`, { status: 200 }));
+
+      const result = await querySparqlEndpoint('https://data.europa.eu/sparql', 'SELECT * WHERE { }');
+      expect(result.results.bindings).toEqual([]);
     });
   });
 

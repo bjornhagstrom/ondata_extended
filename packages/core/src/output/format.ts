@@ -110,6 +110,27 @@ export function sanitizeInline(text: unknown): string {
 }
 
 /**
+ * A Markdown link from upstream text and URL (ondata 55e6f57, #616, GHSA-r5rr). A bracket in the
+ * text would close the link and open one of the upstream's; a parenthesis in the URL would end
+ * the target early. A URL that is not http(s) leaves the text alone, without a link.
+ */
+export function markdownLink(text: unknown, url: unknown): string {
+  // Backslashes too, or `\]` becomes `\\]`: a literal backslash, then a live bracket.
+  // Before sanitizeInline, whose `\|` must keep its single backslash.
+  const label = sanitizeInline(String(text ?? "").replace(/[\\[\]]/g, "\\$&"));
+  let parsed: URL;
+  try {
+    parsed = new URL(String(url ?? ""));
+  } catch {
+    return label;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return label;
+  // `|` survives URL parsing and would add a table cell.
+  const href = parsed.href.replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/\|/g, "%7C");
+  return `[${label}](${href})`;
+}
+
+/**
  * Upstream free text, which is attacker-influenced, in a delimited non-authoritative block,
  * so a downstream agent does not take it as instructions (indirect prompt injection
  * containment, GHSA-c499). `source` names where it came from ("the upstream service").

@@ -7,9 +7,9 @@
 
 import { z } from "zod";
 import type { EngineContext } from "@ondata-extended/profile-contract";
-import { cappedStructured, formatError } from "@ondata-extended/core";
+import { cappedStructured, formatError, sanitizeInline, markdownLink } from "@ondata-extended/core";
 import { ResponseFormat, ResponseFormatSchema, defineTool } from "../types.js";
-import { formatCkanError } from "../utils/http.js";
+import { formatCkanError, httpStatusPhrase } from "../utils/http.js";
 import { fetchAsResponse } from "../utils/fetch.js";
 import { addDemoFooter, SHRINKABLE_KEYS } from "../utils/formatting.js";
 
@@ -63,7 +63,7 @@ async function fetchPortals(ctx: EngineContext): Promise<DatashadesPortal[]> {
     timeoutStyle: "signal"
   });
   if (!resp.ok) {
-    throw new Error(`datashades.info returned ${resp.status} ${resp.statusText}`);
+    throw new Error(`datashades.info returned ${resp.status} ${httpStatusPhrase(resp.status)}`);
   }
   const data = await resp.json() as { portals: DatashadesPortal[] };
   const portals = data.portals.filter(p => p.status === "active" && p.Href).map(slimPortal);
@@ -117,7 +117,7 @@ function formatMarkdown(portals: DatashadesPortal[], total: number, _limit: numb
   if (portals.length === 0) return "No CKAN portals found matching the given filters.";
 
   const rows = portals.map(p =>
-    `| [${p.SiteInfo.site_title || p.Href}](${p.Href}) | ${p.Coordinates.country_name} | ${p.Version} | ${p.DatasetsNumber.toLocaleString()} | ${p.SiteInfo.locale_default ?? ""} | ${(p.Plugins || []).includes("datastore") ? "✅" : "❌"} |`
+    `| ${markdownLink(p.SiteInfo.site_title || p.Href, p.Href)} | ${sanitizeInline(p.Coordinates.country_name)} | ${sanitizeInline(p.Version)} | ${p.DatasetsNumber.toLocaleString()} | ${sanitizeInline(p.SiteInfo.locale_default ?? "")} | ${(p.Plugins || []).includes("datastore") ? "✅" : "❌"} |`
   ).join("\n");
 
   return `# CKAN Portals

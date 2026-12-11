@@ -97,6 +97,14 @@ export interface FetchOptions {
    * than the error cap. For a caller that reads a reason from the head of a long error page.
    */
   errorBodyPrefixBytes?: number;
+  /**
+   * The most a 2xx body may weigh for this request, in bytes, counted after decompression. It can
+   * only lower the engine's cap (`maxResponseBytes`, 32 MiB by default), never raise it; past it
+   * the request throws `ResponseTooLargeError` and the rest is never downloaded. For a caller
+   * whose upstream may answer far more than it can use, such as a SPARQL endpoint that ignores
+   * LIMIT, where parsed JSON takes several times its size in a 128 MB isolate.
+   */
+  maxResponseBytes?: number;
 }
 
 /**

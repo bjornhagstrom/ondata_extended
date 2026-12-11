@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { EngineContext } from "@ondata-extended/profile-contract";
 import { formatError } from "@ondata-extended/core";
 import { ResponseFormat, ResponseFormatSchema, defineTool } from "../types.js";
-import { makeCkanRequest, formatCkanError } from "../utils/http.js";
+import { makeCkanRequest, formatCkanError, httpStatusPhrase } from "../utils/http.js";
 import { fetchAsResponse } from "../utils/fetch.js";
 import { addDemoFooter } from "../utils/formatting.js";
 
@@ -585,7 +585,7 @@ async function fetchMetricsGraph(ctx: EngineContext, metricsUrl: string): Promis
   try {
     const response = await fetchMqa(ctx, metricsUrl);
     if (!response.ok) {
-      throw new Error(`${response.status} ${response.statusText}`);
+      throw new Error(`${response.status} ${httpStatusPhrase(response.status)}`);
     }
     try {
       return await response.json();
@@ -747,7 +747,7 @@ export async function getMqaQuality(
       continue;
     }
     if (!response.ok) {
-      throw new Error(`MQA API error: ${response.status} ${response.statusText}`);
+      throw new Error(`MQA API error: ${response.status} ${httpStatusPhrase(response.status)}`);
     }
 
     const payload = await response.json() as { result?: { results?: unknown[] } };
