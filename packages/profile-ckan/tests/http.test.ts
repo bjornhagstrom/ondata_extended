@@ -387,7 +387,7 @@ describe("makeCkanRequest", () => {
 
     it('a real CKAN success=false is not mistaken for a non-CKAN answer', async () => {
       mockFetch(async () => jsonResponse({ success: false, error: { message: 'x' } }));
-      const err = await makeCkanRequest(ckanContext(), 'https://example.org', 'package_search', {}, { cache: false, rateLimit: false }).catch((e) => e);
+      const err = await makeCkanRequest(ckanContext(), 'https://example.org', 'package_search', {}, { cache: false, rateLimit: false }).then(() => new Error('resolved'), (e: Error) => e);
       expect(err).toBeInstanceOf(CkanApiError);
       expect(err).not.toBeInstanceOf(CkanNotApiError);
       expect(err.message).toBe('CKAN API returned success=false for action "package_search".');

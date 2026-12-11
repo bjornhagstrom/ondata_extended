@@ -1902,3 +1902,26 @@ because they close holes our CKAN profile shares with ondata's code at `09e8cdc`
   - `CKAN_AUDIT_LOG` (#606).
   - The Worker's fair-use instructions (#607) and per-IP rate limit (#609).
   - From italianparliament-mcp: `destructiveHint=false` (#130) and `rss_url` (#121).
+
+## 2026-12-11: ondata's CKAN error hints and fixes ported (upstream watch, issue #1)
+
+The second round from ondata/ckan-mcp-server `c3d7dc0..619089c` (the first was #616 and #633, entry above). Eight
+commits from 2026-11-21 to 2026-12-10, ported with their tests (deviation D19, `docs/test-parity.md`):
+
+- `4ed87ef` (#608): a column-quoting hint for a 409 on SQL that names a missing column or a syntax error; the `sql`
+  argument says so; a bare `*` in `ckan_package_search` is sent as `*:*`.
+- `856e8ce` (#611): `ckan_find_portals` serves the last good registry list, with its date, when datashades.info fails.
+  ondata kept one download at a time and its cache in the module. Here the cache belongs to the engine, so the shared
+  download stays in the module and each caller writes the result to its own engine's cache.
+- `fead8c9` (#617): an API path copied into `server_url` is dropped.
+- `0dc8ce9` (#622), `17196f1` (#623), `f6df426` (#624, #625), `dbe5bc2` (#629): clearer errors for the full-text row
+  limit, a 404 on search, a 200 answer that is not CKAN, and refused SQL functions.
+  `formatCkanError`, `describeNonCkanBody`, `CkanNotApiError` and the rewrite table are byte for byte ondata's at `619089c`.
+- `294145e` (#630): `ckan_status_show` answers online when only `status_show` is refused and a search works.
+
+28 ondata tests ported, and the four expectations ondata changed changed here too. One test is sharpened: the
+concurrent registry calls of #611, which passed here without the shared download.
+
+Still to do from this range, each its own round: `CKAN_AUDIT_LOG` (#606), the Worker's fair-use instructions (#607)
+and per-IP rate limit (#609), and from italianparliament-mcp `destructiveHint=false` (#130) and `rss_url` (#121).
+The watch baseline stays at `c3d7dc0` until they are done or dismissed.
