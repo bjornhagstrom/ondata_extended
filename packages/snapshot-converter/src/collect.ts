@@ -4,13 +4,20 @@
  * can later sit behind any reader (Turtle, N-Triples, RDF/XML) or become a reader in a Node host.
  *
  * What it keeps, per concept (a named node typed skos:Concept):
- * - labels and notes by language (`prefLabel: {lang: text}`, the rest `{lang: [text]}`; "" for a literal without one);
+ * - labels and notes by language (`prefLabel: {lang: text}`, the rest `{lang: [text]}`; "" for a literal without one),
+ *   plain SKOS labels and SKOS-XL labels alike: `skosxl:prefLabel`, `altLabel` and `hiddenLabel` name a label resource
+ *   (a URI or a blank node) whose `skosxl:literalForm` is the text, read when the data is built, as the label's triples
+ *   may come before or after the concept's; a deprecated label resource (`owl:deprecated true`) is left out, and so is
+ *   a plain label of the same concept that repeats it (EuroVoc states each label both ways, its ended ones too);
  * - broader, narrower, related, the five mapping properties, `topConceptOf` and `inScheme` as URI lists;
  * - `created` and `modified` from Dublin Core terms.
- * What it leaves out: blank nodes (SKOS-XL labels, reified statements), collections, and every other property.
+ * What it leaves out: blank nodes as concepts, notes stated as resources (`rdf:value`), collections, and every other
+ * property, the label resources' own included.
  */
 
 export const SKOS = "http://www.w3.org/2004/02/skos/core#";
+export const SKOSXL = "http://www.w3.org/2008/05/skos-xl#";
+const XL_LITERAL_FORM = `${SKOSXL}literalForm`;
 const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const OWL_DEPRECATED = "http://www.w3.org/2002/07/owl#deprecated";
 const DCT = "http://purl.org/dc/terms/";
@@ -40,10 +47,20 @@ interface Gathered {
   concept: boolean;
   scheme: boolean;
   deprecated: boolean;
-  texts: Map<string, Map<string, Set<string>>>;
-  links: Map<string, Set<string>>;
-  dates: Map<string, string>;
+  // Made when first needed: most subjects of a large dump are label resources or notes, with a date at most.
+  texts?: Map<string, Map<string, Set<string>>>;
+  links?: Map<string, Set<string>>;
+  created?: string;
+  modified?: string;
+  /** SKOS-XL label resources by property (prefLabel, altLabel, hiddenLabel), by key (see `nodeKey`). */
+  xl?: Map<string, Set<string>>;
 }
+
+/**
+ * A SKOS-XL label resource's literal forms (one by SKOS-XL; more are kept), flat: language, text, language, text. Kept
+ * small, as a large vocabulary has many (AGROVOC: 1.27 million).
+ */
+type XlForms = string[];
 
 /** What the vocabulary says about itself, for the file beside the snapshot. */
 export interface SchemeFacts {
@@ -76,6 +93,12 @@ export interface BuildResult {
     prefLabelFallback: number;
     /** Links to a concept that is not in the file (deprecated, in another scheme, or not described), dropped. */
     linksDropped: number;
+    /** SKOS-XL labels read from their label resource, on any subject (concepts left out included). */
+    xlLabels: number;
+    /** SKOS-XL labels left out: the label resource is deprecated, or has no literal form in the data. */
+    xlLabelsDropped: number;
+    /** Plain labels left out because they repeat a deprecated SKOS-XL label of the same concept (property, language, text). */
+    plainLabelsDropped: number;
   };
 }
 
@@ -85,30 +108,62 @@ export class SkosCollector {
   private readonly schemeLists = new Map<string, Map<string, Set<string>>>();
   /** skos:hasTopConcept, by scheme. */
   private readonly hasTop = new Map<string, Set<string>>();
+  /** SKOS-XL label resources, by key (see `nodeKey`); emptied once their texts are given to the concepts. */
+  private readonly xlLabels = new Map<string, XlForms>();
+  /** Blank label resources marked deprecated (a named one is marked as a subject). */
+  private readonly xlDeprecated = new Set<string>();
+  private xlCounts?: { xlLabels: number; xlLabelsDropped: number; plainLabelsDropped: number };
 
   private get(uri: string): Gathered {
     let g = this.subjects.get(uri);
     if (!g) {
-      g = { concept: false, scheme: false, deprecated: false, texts: new Map(), links: new Map(), dates: new Map() };
+      g = { concept: false, scheme: false, deprecated: false };
       this.subjects.set(uri, g);
     }
     return g;
   }
 
-  /** One triple. Only named subjects count. */
+  /** One triple. Only named subjects count, except a SKOS-XL label resource, which may be a blank node. */
   add(subject: Term, predicate: Term, object: Term): void {
-    if (subject.termType !== "NamedNode" || predicate.termType !== "NamedNode") return;
-    const s = copy(subject.value);
+    if (predicate.termType !== "NamedNode") return;
     const p = predicate.value;
     const named = object.termType === "NamedNode";
     const literal = object.termType === "Literal";
+    if (p === XL_LITERAL_FORM && literal) {
+      const key = nodeKey(subject);
+      if (key !== undefined && object.value.trim()) {
+        const forms = this.xlLabels.get(key);
+        const form = [copy((object.language ?? "").toLowerCase()), copy(object.value)];
+        if (forms) forms.push(...form);
+        else this.xlLabels.set(key, form);
+      }
+      return;
+    }
+    if (subject.termType === "BlankNode") {
+      if (p === OWL_DEPRECATED && literal && isTrue(object.value)) this.xlDeprecated.add(nodeKey(subject)!);
+      return;
+    }
+    if (subject.termType !== "NamedNode") return;
+    const s = copy(subject.value);
 
     if (p === RDF_TYPE && named) {
       if (object.value === `${SKOS}Concept`) this.get(s).concept = true;
       else if (object.value === `${SKOS}ConceptScheme`) this.get(s).scheme = true;
       return;
     }
-    if (p === OWL_DEPRECATED && literal && /^(true|1)$/i.test(object.value.trim())) { this.get(s).deprecated = true; return; }
+    if (p === OWL_DEPRECATED && literal && isTrue(object.value)) { this.get(s).deprecated = true; return; }
+    if (p.startsWith(SKOSXL)) {
+      const local = p.slice(SKOSXL.length);
+      const key = nodeKey(object);
+      if (key !== undefined && (LABELS as readonly string[]).includes(local)) {
+        const g = this.get(s);
+        const xl = (g.xl ??= new Map());
+        let set = xl.get(local);
+        if (!set) xl.set(local, (set = new Set()));
+        set.add(key);
+      }
+      return;
+    }
     if (p.startsWith(SKOS)) {
       const local = p.slice(SKOS.length);
       if (literal && ((LABELS as readonly string[]).includes(local) || (NOTES as readonly string[]).includes(local))) {
@@ -126,7 +181,7 @@ export class SkosCollector {
     if (dc !== undefined) {
       if ((dc === "created" || dc === "modified") && literal) {
         const g = this.get(s);
-        if (!g.dates.has(dc)) g.dates.set(dc, copy(object.value));
+        if (g[dc] === undefined) g[dc] = copy(object.value);
       }
       if ((dc === "title" || dc === "rights") && literal) this.schemeText(s, dc, object.language ?? "", object.value);
       // A named node or a literal; a blank node's label means nothing outside the file.
@@ -140,7 +195,8 @@ export class SkosCollector {
 
   private text(s: string, key: string, lang: string, value: string): void {
     if (!value.trim()) return;
-    const texts = this.get(s).texts;
+    const g = this.get(s);
+    const texts = (g.texts ??= new Map());
     let byLang = texts.get(key);
     if (!byLang) texts.set(key, (byLang = new Map()));
     const l = copy(lang.toLowerCase());
@@ -150,7 +206,8 @@ export class SkosCollector {
   }
 
   private link(s: string, key: string, uri: string): void {
-    const links = this.get(s).links;
+    const g = this.get(s);
+    const links = (g.links ??= new Map());
     let set = links.get(key);
     if (!set) links.set(key, (set = new Set()));
     set.add(copy(uri));
@@ -174,6 +231,49 @@ export class SkosCollector {
     set.add(copy(value));
   }
 
+  /**
+   * Gives each subject the texts of its SKOS-XL labels, as if they were plain labels, once: then the label resources
+   * are let go, as a large vocabulary has more of them than concepts (AGROVOC: 1.27 million).
+   */
+  private resolveXl(): { xlLabels: number; xlLabelsDropped: number; plainLabelsDropped: number } {
+    if (this.xlCounts) return this.xlCounts;
+    const counts = { xlLabels: 0, xlLabelsDropped: 0, plainLabelsDropped: 0 };
+    for (const [s, g] of this.subjects) {
+      if (!g.xl) continue;
+      const current: [string, XlForms][] = [];
+      const twins: [string, string, string][] = [];
+      for (const [local, keys] of g.xl) {
+        for (const key of keys) {
+          const forms = this.xlLabels.get(key) ?? [];
+          // A named label resource marked deprecated was recorded as a subject; a blank one apart.
+          const deprecated = this.xlDeprecated.has(key) || this.subjects.get(key)?.deprecated === true;
+          if (!forms.length || deprecated) {
+            counts.xlLabelsDropped++;
+            // Its plain twin goes too; a current label resource with the same text puts it back below.
+            for (let i = 0; deprecated && i < forms.length; i += 2) {
+              if (g.texts?.get(local)?.get(forms[i])?.delete(forms[i + 1])) twins.push([local, forms[i], forms[i + 1]]);
+            }
+            continue;
+          }
+          current.push([local, forms]);
+        }
+      }
+      for (const [local, forms] of current) {
+        counts.xlLabels++;
+        for (let i = 0; i < forms.length; i += 2) this.text(s, local, forms[i], forms[i + 1]);
+      }
+      for (const [local, lang, value] of twins) if (!g.texts?.get(local)?.get(lang)?.has(value)) counts.plainLabelsDropped++;
+      for (const [key, byLang] of g.texts ?? []) {
+        for (const [l, set] of byLang) if (!set.size) byLang.delete(l);
+        if (!byLang.size) g.texts!.delete(key);
+      }
+      delete g.xl;
+    }
+    this.xlLabels.clear();
+    this.xlDeprecated.clear();
+    return (this.xlCounts = counts);
+  }
+
   /** The schemes the data declares (typed skos:ConceptScheme). */
   schemes(): string[] {
     return [...this.subjects].filter(([, g]) => g.scheme).map(([uri]) => uri).sort();
@@ -181,6 +281,7 @@ export class SkosCollector {
 
   /** The snapshot lines, sorted by URI, and what was left out. */
   build(options: BuildOptions = {}): BuildResult {
+    const xlCounts = this.resolveXl();
     const declared = this.schemes();
     let scheme = options.scheme;
     if (!scheme) {
@@ -188,7 +289,7 @@ export class SkosCollector {
       scheme = declared[0];
     }
     const languages = new Set((options.languages ?? []).map((l) => l.toLowerCase()));
-    const counts = { concepts: 0, deprecated: 0, unreadable: 0, outsideScheme: 0, prefLabelFallback: 0, linksDropped: 0 };
+    const counts = { concepts: 0, deprecated: 0, unreadable: 0, outsideScheme: 0, prefLabelFallback: 0, linksDropped: 0, ...xlCounts };
     const tops = scheme ? this.hasTop.get(scheme) ?? new Set<string>() : new Set<string>();
 
     // Which concepts go in.
@@ -197,8 +298,8 @@ export class SkosCollector {
       if (!g.concept) continue;
       if (g.deprecated) { counts.deprecated++; continue; }
       // Left out before links are kept, so no line links to a concept the file does not hold.
-      if (!/^https?:\/\//i.test(uri) || !g.texts.get("prefLabel")?.size) { counts.unreadable++; continue; }
-      if (scheme && !g.links.get("inScheme")?.has(scheme) && !g.links.get("topConceptOf")?.has(scheme) && !tops.has(uri)) { counts.outsideScheme++; continue; }
+      if (!/^https?:\/\//i.test(uri) || !g.texts?.get("prefLabel")?.size) { counts.unreadable++; continue; }
+      if (scheme && !g.links?.get("inScheme")?.has(scheme) && !g.links?.get("topConceptOf")?.has(scheme) && !tops.has(uri)) { counts.outsideScheme++; continue; }
       kept.set(uri, g);
     }
 
@@ -206,14 +307,15 @@ export class SkosCollector {
     const add = (from: string, key: string, to: string) => {
       const g = kept.get(from);
       if (!g) return;
-      let set = g.links.get(key);
-      if (!set) g.links.set(key, (set = new Set()));
+      const links = (g.links ??= new Map());
+      let set = links.get(key);
+      if (!set) links.set(key, (set = new Set()));
       set.add(to);
     };
     for (const [uri, g] of kept) {
-      for (const b of g.links.get("broader") ?? []) add(b, "narrower", uri);
-      for (const n of g.links.get("narrower") ?? []) add(n, "broader", uri);
-      for (const r of g.links.get("related") ?? []) add(r, "related", uri);
+      for (const b of g.links?.get("broader") ?? []) add(b, "narrower", uri);
+      for (const n of g.links?.get("narrower") ?? []) add(n, "broader", uri);
+      for (const r of g.links?.get("related") ?? []) add(r, "related", uri);
       if (scheme && tops.has(uri)) add(uri, "topConceptOf", scheme);
     }
 
@@ -223,12 +325,12 @@ export class SkosCollector {
       const line: SnapshotLine = { uri };
       for (const key of ORDER) {
         if (key === "created" || key === "modified") {
-          const d = g.dates.get(key);
+          const d = g[key];
           if (d) line[key] = d;
           continue;
         }
         if ((LABELS as readonly string[]).includes(key) || (NOTES as readonly string[]).includes(key)) {
-          const byLang = g.texts.get(key);
+          const byLang = g.texts?.get(key);
           if (!byLang) continue;
           let langs = [...byLang.keys()].filter((l) => !languages.size || l === "" || languages.has(l) || languages.has(l.split("-")[0]));
           if (key === "prefLabel" && langs.length === 0 && byLang.size) {
@@ -255,7 +357,7 @@ export class SkosCollector {
           } else line[key] = out;
           continue;
         }
-        const set = g.links.get(key);
+        const set = g.links?.get(key);
         if (!set?.size) continue;
         let values = [...set];
         if ((LINKS as readonly string[]).includes(key)) {
@@ -278,7 +380,7 @@ export class SkosCollector {
     const lists = this.schemeLists.get(uri);
     const obj = (key: string) => Object.fromEntries([...(texts?.get(key) ?? [])].sort(([a], [b]) => a.localeCompare(b)));
     // dct:title, else rdfs:label, else the scheme's own skos:prefLabel.
-    const prefLabels = Object.fromEntries([...(this.subjects.get(uri)?.texts.get("prefLabel") ?? [])].map(([l, v]) => [l, [...v].sort()[0]]));
+    const prefLabels = Object.fromEntries([...(this.subjects.get(uri)?.texts?.get("prefLabel") ?? [])].map(([l, v]) => [l, [...v].sort()[0]]));
     const title = Object.keys(obj("title")).length ? obj("title") : Object.keys(obj("label")).length ? obj("label") : prefLabels;
     const modified = texts?.get("modified")?.get("");
     return {
@@ -291,6 +393,20 @@ export class SkosCollector {
       ...(modified ? { modified } : {})
     };
   }
+}
+
+/**
+ * A label resource's key: its URI, or `_:` and a blank node's label (unique within one parse, and a run reads one file).
+ * A named node whose IRI starts with `_:` (a relative IRI left as it was) is no label resource, so the two cannot meet.
+ */
+function nodeKey(t: Term): string | undefined {
+  if (t.termType === "NamedNode") return t.value.startsWith("_:") ? undefined : copy(t.value);
+  if (t.termType === "BlankNode") return `_:${t.value}`;
+  return undefined;
+}
+
+function isTrue(value: string): boolean {
+  return /^(true|1)$/i.test(value.trim());
 }
 
 /**

@@ -1,13 +1,14 @@
 /**
  * npm run snapshot:convert -- --source <file or URL> --out <file.ndjson> [--scheme <URI>] [--lang fi,sv,en]
- *   [--format turtle|ntriples|rdfxml] [--entry <name in a zip>] [--license <text or URI>] [--attribution <text>] [--force]
+ *   [--format turtle|ntriples|rdfxml] [--entry <name in a zip>] [--license <text or URI>] [--attribution <text>] [--max-mb <n>] [--force]
+ * --max-mb raises (or lowers) the cap on the dump's unpacked size, 512 MB by default (AGROVOC's N-Triples is 1.09 GB).
  * Exit 0 when written or unchanged (304), 1 on an error, 2 on bad arguments.
  */
 
 import { parseArgs } from "node:util";
 import { convert, FORMATS, type Format } from "./index.js";
 
-const USAGE = "usage: snapshot:convert -- --source <file or URL> --out <file.ndjson> [--scheme <URI>] [--lang fi,sv,en] [--format turtle|ntriples|rdfxml] [--entry <name in a zip>] [--license <text>] [--attribution <text>] [--force]";
+const USAGE = "usage: snapshot:convert -- --source <file or URL> --out <file.ndjson> [--scheme <URI>] [--lang fi,sv,en] [--format turtle|ntriples|rdfxml] [--entry <name in a zip>] [--license <text>] [--attribution <text>] [--max-mb <n>] [--force]";
 
 async function main(): Promise<number> {
   let values;
@@ -15,7 +16,7 @@ async function main(): Promise<number> {
     ({ values } = parseArgs({
       options: {
         source: { type: "string" }, out: { type: "string" }, scheme: { type: "string" }, lang: { type: "string" },
-        format: { type: "string" }, entry: { type: "string" }, license: { type: "string" }, attribution: { type: "string" }, force: { type: "boolean" }
+        format: { type: "string" }, entry: { type: "string" }, license: { type: "string" }, attribution: { type: "string" }, "max-mb": { type: "string" }, force: { type: "boolean" }
       },
       strict: true
     }));
@@ -23,7 +24,8 @@ async function main(): Promise<number> {
     console.error(`${(e as Error).message}\n${USAGE}`);
     return 2;
   }
-  if (!values.source || !values.out || (values.format && !FORMATS.includes(values.format as Format))) {
+  const maxMb = values["max-mb"] === undefined ? undefined : /^[1-9]\d{0,5}$/.test(values["max-mb"]) ? Number(values["max-mb"]) : NaN;
+  if (!values.source || !values.out || (values.format && !FORMATS.includes(values.format as Format)) || Number.isNaN(maxMb)) {
     console.error(USAGE);
     return 2;
   }
@@ -38,6 +40,7 @@ async function main(): Promise<number> {
       ...(values.entry !== undefined ? { entry: values.entry } : {}),
       ...(values.license ? { license: values.license } : {}),
       ...(values.attribution ? { attribution: values.attribution } : {}),
+      ...(maxMb ? { maxBytes: maxMb * 1024 * 1024 } : {}),
       force: values.force === true
     });
     if (!r.changed) {

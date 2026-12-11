@@ -16,7 +16,10 @@ import { formatOf } from "./read.js";
 import { chooseEntry, openEntry, zipEntries } from "./zip.js";
 
 export const USER_AGENT = "ondata-extended-snapshot-converter (one request per run)";
-/** Larger dumps are refused, counted after unpacking (YSO's Turtle is 26 MB; AGROVOC's N-Triples, 1.09 GB, is out of scope). */
+/**
+ * Larger dumps are refused, counted after unpacking, unless the operator raises the cap (`--max-mb`): YSO's Turtle is
+ * 26 MB, EuroVoc's SKOS-XL RDF/XML 456 MB, AGROVOC's N-Triples 1.09 GB.
+ */
 export const MAX_BYTES = 512 * 1024 * 1024;
 
 export interface Validators {

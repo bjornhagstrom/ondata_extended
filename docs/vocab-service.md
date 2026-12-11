@@ -43,7 +43,10 @@ scripts/smoke-vocab.mjs`. The rest of this page describes the one-service Worker
   archive) is made with the converter, on the server that will serve the file (not in the Worker):
   `npm run snapshot:convert -- --source <dump file or URL> --out <file.ndjson> --scheme <scheme URI> [--lang sv,en] [--license <text>]`.
   The format follows from the name (`.ttl`, `.nt`, `.rdf`, `.xml`, `.owl`), or `--format turtle|ntriples|rdfxml`; in
-  an archive with more than one RDF file, `--entry <name>` picks the one to read.
+  an archive with more than one RDF file, `--entry <name>` picks the one to read. Labels may be plain SKOS or SKOS-XL
+  (EuroVoc, AGROVOC). A dump over 512 MB unpacked is refused unless `--max-mb <n>` raises the cap (AGROVOC's N-Triples
+  is 1.09 GB, about 2 GB of memory to convert); a large vocabulary in every language may not fit a Worker (AGROVOC's
+  42,000 concepts hold 166 MB once loaded, 54 MB with `--lang en`).
   It writes `<file.ndjson>` and `<file.ndjson>.meta.json` (source, time, the source's ETag and Last-Modified, the
   scheme's title, licence and creators), each under a temporary name first; run again with the same options, it asks
   the source conditionally and writes nothing on 304 (other options, or `--force`, ask for the whole file). Serving

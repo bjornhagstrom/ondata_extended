@@ -1725,7 +1725,7 @@ the snapshot wrapper reads.
   The count matches Finto's statistics (33,321 concepts, 1,747 deprecated); the three top concepts match Finto's
   `topConcepts`; for three concepts the Swedish label, broader and narrower concepts match Finto's REST answers; the
   profile's `parseSnapshot` reads all 31,574 in 114 ms and holds 67 MB. The licence (CC BY 4.0) is in the dump.
-- **Not done**: RDF/XML (EuroVoc's dump) and zip archives (done, entry below); SKOS-XL labels; a schedule on the server; publishing
+- **Not done**: RDF/XML (EuroVoc's dump) and zip archives (done, entry below); SKOS-XL labels (done, 2026-12-11); a schedule on the server; publishing
   any converted file (a decision per source; the licence's terms, such as attribution, go with the file);
   a Skosmos vocabulary without a URI base cannot use a snapshot yet (entry of 2026-12-07).
 - **Tests**: converter.test.ts (23), with a Turtle sample written for the tests and its N-Triples twin, and the
@@ -1773,7 +1773,7 @@ archive (EuroVoc). The converter of the entry above read Turtle and N-Triples on
   from standard input (with data descriptors) and by macOS `ditto` (with a resource fork) gives byte for byte the same
   NDJSON as the unpacked file. EuroVoc itself was not tried: its download page builds its links with script, and no
   direct link to the dump was found.
-- **Not done**: SKOS-XL labels (EuroVoc's and AGROVOC's labels are SKOS-XL); zip64. RDF/XML is read more slowly than
+- **Not done**: SKOS-XL labels (EuroVoc's and AGROVOC's labels are SKOS-XL; done, entry of 2026-12-11); zip64. RDF/XML is read more slowly than
   Turtle (UNESCO: 0.2 s from the Turtle file, 5.5 s from the RDF/XML URL including the download), not measured apart.
 - **Tests**: converter.test.ts (39): RDF/XML equal to Turtle (54 triples each), a base IRI, the answering URL as base
   without its key (RDF/XML and Turtle), entities, a document cut short, another encoding, a character split between
@@ -1782,3 +1782,46 @@ archive (EuroVoc). The converter of the entry above read Turtle and N-Triples on
   capped even when the archive understates it, encrypted, other method, zip64 and not-an-archive refused, a zip from a
   URL by content type with its temporary file removed (also on failure and over the cap), a changed entry asking whole,
   and the command line with `--entry` and `--format rdfxml`.
+
+## 2026-12-11: The snapshot converter reads SKOS-XL labels
+
+EuroVoc and AGROVOC state their labels as SKOS-XL label resources: `skosxl:prefLabel`, `altLabel` and `hiddenLabel`
+name a resource whose `skosxl:literalForm` is the text. AGROVOC states them no other way, so the converter found no
+concept in its dump; EuroVoc's SKOS-XL dump states each label twice, also as a plain SKOS label on the concept.
+
+- **Decision**: the converter reads a label resource's literal form as a plain label of the concept that names it, for
+  the three label properties, whether the resource is a URI or a blank node and whether its triples come before or after
+  the concept's (they are matched when the data is built). A deprecated label resource (`owl:deprecated true`) is left
+  out, and so is a plain label of the same concept that repeats it (same property, language and text) unless a current
+  label resource states it too: EuroVoc's flat labels include its ended ones (136 in the dump read; for example a
+  German alternative label ended in 2019). Nothing else of a label resource is read (its dates, EuroVoc's `dct:type`
+  and status, AGROVOC's term types). New counts in the meta file: `xlLabels`, `xlLabelsDropped` (deprecated or without
+  a literal form) and `plainLabelsDropped`.
+- **Cap**: `--max-mb` sets the cap on the unpacked dump (512 MB by default), as AGROVOC's N-Triples is 1.09 GB.
+- **Memory**: a subject's maps are made only when it needs them, and a label resource is kept as a flat list of
+  language and text, let go once the labels are matched. Before that, every label resource with a date held three
+  maps: AGROVOC's peak RSS went from 2.86 GB to 2.05 GB, EuroVoc's from 1.1 GB to 740 MB (815 MB before SKOS-XL), same
+  output.
+- **Before/after** (rule 8): a dump with plain labels only gives the same file as before (the tests' samples, unchanged
+  apart from the new counts). EuroVoc gives the same 7,398 concepts; 76 of them lose ended alternative labels (136
+  labels, 74 of them German, the rest in 23 other languages), and nothing else changes. The converter's version string is unchanged: a run against an unchanged source (304) keeps the
+  old snapshot until `--force`, as in the entry of 2026-12-08 on RDF/XML.
+- **Proof with EuroVoc** (`eurovoc_skos.zip` from the Publications Office, read once on 2026-12-11, 456 MB of RDF/XML,
+  not kept in the repository; scheme `http://eurovoc.europa.eu/100141`): 3,783,479 triples to 7,398 concepts in 17 s.
+  The same file with every plain label removed gives byte for byte the same NDJSON (the converter before this change
+  found no concept in it). The known answers of the SPARQL adapter's smoke file hold in the snapshot (`stordata` and
+  `big data` for `c_bf1e2c81`, its broader `4488` and related `2629`, the path `524` > `6062`). NDJSON 20 MB, 3.4 MB
+  with `--lang sv,en`.
+- **Proof with AGROVOC** (`agrovoc_core.nt.zip` from FAO, read once on 2026-12-11, 1.09 GB of N-Triples, not kept;
+  `--max-mb 1100`): 7,435,284 triples to 42,120 concepts in 8 s, 1,269,608 labels read and 363 left out. With the one
+  deprecated concept that is the 42,121 concepts AGROVOC's SPARQL endpoint counts (pre-study, 2026-12-07). The Skosmos
+  smoke answers hold (`maize` with `corn`, broader `c_1474`, narrower `c_7552`, top concept `c_4788`, `big data` for
+  `c_7c4a6cf2`), and the 28 preferred labels of `c_12332` match AGROVOC's own Skosmos (one request). NDJSON 52 MB, 18
+  MB with `--lang en,sv`; the profile's `parseSnapshot` holds 166 MB and 54 MB for them, so AGROVOC in every language
+  does not fit a Worker's 128 MB.
+- **Not done**: notes stated as resources (AGROVOC's 26,810 definitions are `skos:definition` to a resource with
+  `rdf:value`), so AGROVOC's snapshot has no definitions; the SPARQL adapter still reads plain labels only (EuroVoc's
+  endpoint has them); publishing either file (a decision per source).
+- **Tests**: converter.test.ts (46): samples written for the tests, shaped like EuroVoc's RDF/XML and AGROVOC's
+  N-Triples (example.org URIs, not recorded data), a Turtle sample with blank label resources, and `--max-mb` on the
+  command line.

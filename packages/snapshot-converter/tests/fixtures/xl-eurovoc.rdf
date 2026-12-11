@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Shaped like EuroVoc's SKOS-XL dump (eurovoc_skos.zip, read 2026-12-11), written for the tests, not recorded: each
+     label stated twice, as a plain SKOS label on the concept and as a SKOS-XL label resource described further down;
+     an ended label deprecated as a resource but still a plain label; a label stated once more by a current resource;
+     a concept only in another scheme. -->
+<rdf:RDF
+	xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+
+<rdf:Description rdf:about="http://example.org/ev/100141">
+	<rdf:type rdf:resource="http://www.w3.org/2004/02/skos/core#ConceptScheme"/>
+	<title xmlns="http://purl.org/dc/terms/" xml:lang="en">Example thesaurus</title>
+	<hasTopConcept xmlns="http://www.w3.org/2004/02/skos/core#" rdf:resource="http://example.org/ev/4488"/>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/100200">
+	<rdf:type rdf:resource="http://www.w3.org/2004/02/skos/core#ConceptScheme"/>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/4488">
+	<rdf:type rdf:resource="http://www.w3.org/2004/02/skos/core#Concept"/>
+	<created xmlns="http://purl.org/dc/terms/" rdf:datatype="http://www.w3.org/2001/XMLSchema#date">1995-10-02</created>
+	<inScheme xmlns="http://www.w3.org/2004/02/skos/core#" rdf:resource="http://example.org/ev/100141"/>
+	<inScheme xmlns="http://www.w3.org/2004/02/skos/core#" rdf:resource="http://example.org/ev/100200"/>
+	<narrower xmlns="http://www.w3.org/2004/02/skos/core#" rdf:resource="http://example.org/ev/c_bf1e2c81"/>
+	<prefLabel xmlns="http://www.w3.org/2008/05/skos-xl#" rdf:resource="http://example.org/ev/201"/>
+	<prefLabel xmlns="http://www.w3.org/2008/05/skos-xl#" rdf:resource="http://example.org/ev/202"/>
+	<altLabel xmlns="http://www.w3.org/2008/05/skos-xl#" rdf:resource="http://example.org/ev/203"/>
+	<altLabel xmlns="http://www.w3.org/2008/05/skos-xl#" rdf:resource="http://example.org/ev/204"/>
+	<altLabel xmlns="http://www.w3.org/2008/05/skos-xl#" rdf:resource="http://example.org/ev/205"/>
+	<altLabel xmlns="http://www.w3.org/2008/05/skos-xl#" rdf:resource="http://example.org/ev/206"/>
+	<prefLabel xmlns="http://www.w3.org/2004/02/skos/core#" xml:lang="en">information technology</prefLabel>
+	<prefLabel xmlns="http://www.w3.org/2004/02/skos/core#" xml:lang="sv">informationsteknik</prefLabel>
+	<altLabel xmlns="http://www.w3.org/2004/02/skos/core#" xml:lang="en">IT</altLabel>
+	<altLabel xmlns="http://www.w3.org/2004/02/skos/core#" xml:lang="de">Datenverarbeitung</altLabel>
+	<altLabel xmlns="http://www.w3.org/2004/02/skos/core#" xml:lang="de">EDV</altLabel>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/c_bf1e2c81">
+	<rdf:type rdf:resource="http://www.w3.org/2004/02/skos/core#Concept"/>
+	<inScheme xmlns="http://www.w3.org/2004/02/skos/core#" rdf:resource="http://example.org/ev/100141"/>
+	<broader xmlns="http://www.w3.org/2004/02/skos/core#" rdf:resource="http://example.org/ev/4488"/>
+	<prefLabel xmlns="http://www.w3.org/2008/05/skos-xl#" rdf:resource="http://example.org/ev/label_7f3a"/>
+	<prefLabel xmlns="http://www.w3.org/2008/05/skos-xl#" rdf:resource="http://example.org/ev/label_7f3b"/>
+	<prefLabel xmlns="http://www.w3.org/2004/02/skos/core#" xml:lang="en">big data</prefLabel>
+	<prefLabel xmlns="http://www.w3.org/2004/02/skos/core#" xml:lang="sv">stordata</prefLabel>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/7001">
+	<rdf:type rdf:resource="http://www.w3.org/2004/02/skos/core#Concept"/>
+	<inScheme xmlns="http://www.w3.org/2004/02/skos/core#" rdf:resource="http://example.org/ev/100200"/>
+	<prefLabel xmlns="http://www.w3.org/2008/05/skos-xl#" rdf:resource="http://example.org/ev/207"/>
+	<prefLabel xmlns="http://www.w3.org/2004/02/skos/core#" xml:lang="en">elsewhere</prefLabel>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/201">
+	<rdf:type rdf:resource="http://www.w3.org/2008/05/skos-xl#Label"/>
+	<created xmlns="http://purl.org/dc/terms/" rdf:datatype="http://www.w3.org/2001/XMLSchema#date">1995-10-02</created>
+	<literalForm xmlns="http://www.w3.org/2008/05/skos-xl#" xml:lang="en">information technology</literalForm>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/202">
+	<rdf:type rdf:resource="http://www.w3.org/2008/05/skos-xl#Label"/>
+	<literalForm xmlns="http://www.w3.org/2008/05/skos-xl#" xml:lang="sv">informationsteknik</literalForm>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/203">
+	<rdf:type rdf:resource="http://www.w3.org/2008/05/skos-xl#Label"/>
+	<literalForm xmlns="http://www.w3.org/2008/05/skos-xl#" xml:lang="en">IT</literalForm>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/204">
+	<rdf:type rdf:resource="http://www.w3.org/2008/05/skos-xl#Label"/>
+	<status xmlns="http://publications.europa.eu/ontology/euvoc#" rdf:resource="http://publications.europa.eu/resource/authority/concept-status/DEPRECATED"/>
+	<literalForm xmlns="http://www.w3.org/2008/05/skos-xl#" xml:lang="de">Datenverarbeitung</literalForm>
+	<endDate xmlns="http://publications.europa.eu/ontology/euvoc#" rdf:datatype="http://www.w3.org/2001/XMLSchema#date">2019-06-26</endDate>
+	<deprecated xmlns="http://www.w3.org/2002/07/owl#" rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</deprecated>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/205">
+	<rdf:type rdf:resource="http://www.w3.org/2008/05/skos-xl#Label"/>
+	<literalForm xmlns="http://www.w3.org/2008/05/skos-xl#" xml:lang="de">EDV</literalForm>
+	<deprecated xmlns="http://www.w3.org/2002/07/owl#" rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</deprecated>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/206">
+	<rdf:type rdf:resource="http://www.w3.org/2008/05/skos-xl#Label"/>
+	<literalForm xmlns="http://www.w3.org/2008/05/skos-xl#" xml:lang="de">EDV</literalForm>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/label_7f3a">
+	<rdf:type rdf:resource="http://www.w3.org/2008/05/skos-xl#Label"/>
+	<literalForm xmlns="http://www.w3.org/2008/05/skos-xl#" xml:lang="en">big data</literalForm>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/label_7f3b">
+	<rdf:type rdf:resource="http://www.w3.org/2008/05/skos-xl#Label"/>
+	<literalForm xmlns="http://www.w3.org/2008/05/skos-xl#" xml:lang="sv">stordata</literalForm>
+</rdf:Description>
+
+<rdf:Description rdf:about="http://example.org/ev/207">
+	<rdf:type rdf:resource="http://www.w3.org/2008/05/skos-xl#Label"/>
+	<literalForm xmlns="http://www.w3.org/2008/05/skos-xl#" xml:lang="en">elsewhere</literalForm>
+</rdf:Description>
+
+</rdf:RDF>
