@@ -1,5 +1,6 @@
 /**
- * Ported from ondata/ckan-mcp-server src/utils/search.ts at 09e8cdc (MIT, see NOTICE.md).
+ * Ported from ondata/ckan-mcp-server src/utils/search.ts at 09e8cdc (MIT, see NOTICE.md), with `normalizeMatchAll`
+ * of ondata 4ed87ef (#608, D19).
  */
 
 import { getPortalSearchConfig } from "./portal-config.js";

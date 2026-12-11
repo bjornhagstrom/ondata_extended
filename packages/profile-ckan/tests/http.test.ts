@@ -393,6 +393,13 @@ describe("makeCkanRequest", () => {
       expect(err.message).toBe('CKAN API returned success=false for action "package_search".');
     });
 
+    // Not in ondata: its decoder trims the body before parsing, so whitespace alone is an empty answer here too.
+    it('a 200 body of only whitespace reads as an empty answer', async () => {
+      mockFetch(async () => new Response('\n  \n', { status: 200 }));
+      const err = await makeCkanRequest(ckanContext(), 'https://example.org', 'package_search', {}, { cache: false, rateLimit: false }).then(() => new Error('resolved'), (e: Error) => e);
+      expect(err.message).toBe('The address answered with an empty answer, not a CKAN API response, for action "package_search".');
+    });
+
     it('describeNonCkanBody names the kind of answer', () => {
       expect(describeNonCkanBody({ success: true, result: 1 })).toBeNull();
       expect(describeNonCkanBody({ success: false })).toBeNull();

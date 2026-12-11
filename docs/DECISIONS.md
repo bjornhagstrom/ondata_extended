@@ -1919,7 +1919,7 @@ commits from 2026-11-21 to 2026-12-10, ported with their tests (deviation D19, `
   `formatCkanError`, `describeNonCkanBody`, `CkanNotApiError` and the rewrite table are byte for byte ondata's at `619089c`.
 - `294145e` (#630): `ckan_status_show` answers online when only `status_show` is refused and a search works.
 
-28 ondata tests ported, and the four expectations ondata changed changed here too. One test is sharpened: the
+28 ondata tests ported, and the expectations ondata changed in three tests (`0dc8ce9`, `f6df426`, `dbe5bc2`) changed here too. One test is sharpened: the
 concurrent registry calls of #611, which passed here without the shared download.
 
 Still to do from this range, each its own round: `CKAN_AUDIT_LOG` (#606), the Worker's fair-use instructions (#607)

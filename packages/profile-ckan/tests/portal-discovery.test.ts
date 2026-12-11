@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { __setDnsResolverForTests } from "@ondata-extended/core";
 import { ckanClient, stubPublicDns } from "./helpers.js";
+import { __setSharedDownloadWaitForTests } from "../src/tools/portal-discovery.js";
 
 const portal = (href: string, title: string, country: string) => ({
   Href: href,
@@ -204,6 +205,32 @@ describe("ckan_find_portals", () => {
       await callFindPortals({ country: "Italy" });
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    // Not in ondata: on Workers a download whose request ended can stay unsettled for good. A later call waits on it
+    // only until its deadline, and a download past the deadline is started again.
+    it("does not wait for good on a shared download that never settles", async () => {
+      __setSharedDownloadWaitForTests(50);
+      try {
+        let calls = 0;
+        const fetchMock = vi.fn().mockImplementation(() => (calls++ === 0 ? new Promise<Response>(() => {}) : Promise.resolve(registry())));
+        vi.stubGlobal("fetch", fetchMock);
+        client = await ckanClient();
+
+        void callFindPortals({ country: "Italy" }); // its download never settles
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        const waiting = await callFindPortals({ country: "Italy" });
+        expect(waiting.isError).toBe(true);
+        expect(waiting.content[0].text).toContain("datashades.info did not answer in time");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        const fresh = await callFindPortals({ country: "Italy" });
+        expect(fresh.isError).toBeFalsy();
+        expect(fresh.content[0].text).toContain("dati.comune.milano.it");
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      } finally {
+        __setSharedDownloadWaitForTests(null);
+      }
     });
 
     // ondata 856e8ce (#611, D19): the last good list when datashades.info fails.

@@ -108,6 +108,19 @@ describe("ckan_status_show when only status_show is blocked (#628)", () => {
     expect(search?.searchParams.get("rows")).toBe("0");
   });
 
+  // New here (not in ondata, whose 294145e reads the text only): the structured answer.
+  it("structured answer says status_show is blocked and gives the dataset count", async () => {
+    mockFetch(byAction(403, true));
+
+    const result = await callStatus("https://example.org/data");
+
+    expect(result.structuredContent).toEqual({
+      status_show_available: false,
+      status_show_error: expect.stringContaining("CKAN API error (403)"),
+      package_count: 61365,
+    });
+  });
+
   it("caps the text like every other answer", async () => {
     mockFetch(byAction(403, true));
 

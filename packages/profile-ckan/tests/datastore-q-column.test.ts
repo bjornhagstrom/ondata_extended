@@ -2,7 +2,8 @@
 // Reach (docs/test-parity.md, principle 1): the tool is called through the whole CKAN profile on the
 // core (ckanClient) instead of a server with only the DataStore tools; ondata's axios mock becomes a
 // fake `fetch`, the `q` sent is read from the URL the portal receives, and ondata's axios rejection
-// with a 409 response becomes a 409 response with the same body. Expectations unchanged.
+// with a 409 response becomes a 409 response with the same body. Expectations unchanged, except that
+// the full-text row limit test carries ondata's changed title and expectations from 0dc8ce9 (#622, D19).
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { __setDnsResolverForTests } from "@ondata-extended/core";
 import { ckanClient, fetchedUrl, jsonResponse, mockFetch, stubPublicDns } from "./helpers.js";

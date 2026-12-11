@@ -42,8 +42,30 @@ interface LastGoodPortals {
   portals: DatashadesPortal[];
 }
 
-/** One registry download at a time in the process, as in ondata (856e8ce, #611). */
-let inflightFetch: Promise<DatashadesPortal[]> | null = null;
+/**
+ * One registry download at a time in the process, as in ondata (856e8ce, #611), with a deadline ondata does not have.
+ * On Workers a download can be left unsettled for good when the request that started it ends (its context and timer
+ * go with it), and every later caller would then wait on it for the isolate's lifetime. So no caller waits longer
+ * than this on a shared download, and one older than this counts as lost and is started again. Above the download's
+ * own 15 s timeout, so a live download always settles first.
+ */
+let sharedDownloadWaitMs = 20000;
+let inflightFetch: { promise: Promise<DatashadesPortal[]>; startedAt: number } | null = null;
+
+/** Test hook: a shorter wait on a shared download. */
+export function __setSharedDownloadWaitForTests(ms: number | null): void {
+  sharedDownloadWaitMs = ms ?? 20000;
+  inflightFetch = null;
+}
+
+/** The promise, or a rejection once `ms` has passed without it settling. */
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("datashades.info did not answer in time")), Math.max(0, ms));
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
 
 function slimPortal(p: DatashadesPortal): DatashadesPortal {
   return {
@@ -97,14 +119,21 @@ async function fetchPortals(ctx: EngineContext): Promise<{ portals: DatashadesPo
     if (Array.isArray(cached)) return { portals: cached as DatashadesPortal[] };
   }
 
-  if (!inflightFetch) {
-    inflightFetch = refreshPortals(ctx).finally(() => {
-      inflightFetch = null;
-    });
+  if (!inflightFetch || Date.now() - inflightFetch.startedAt > sharedDownloadWaitMs) {
+    const entry = {
+      startedAt: Date.now(),
+      promise: refreshPortals(ctx).finally(() => {
+        if (inflightFetch === entry) inflightFetch = null;
+      })
+    };
+    // A download that is no longer awaited must not report an unhandled rejection.
+    entry.promise.catch(() => undefined);
+    inflightFetch = entry;
   }
+  const shared = inflightFetch;
 
   try {
-    const portals = await inflightFetch;
+    const portals = await withDeadline(shared.promise, sharedDownloadWaitMs - (Date.now() - shared.startedAt));
     if (ctx.cache.enabled) {
       const lastGood: LastGoodPortals = { fetchedAt: new Date(Date.now()).toISOString().slice(0, 10), portals };
       await Promise.all([

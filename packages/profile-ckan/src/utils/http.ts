@@ -4,7 +4,10 @@
  * Ported from ondata/ckan-mcp-server src/utils/http.ts at 09e8cdc (MIT, see NOTICE.md). The
  * error classes, `extractCkanErrorMessage`, `httpError` and `formatCkanError` are ondata's,
  * unchanged, plus the `datastore_search` 409 hint of ondata bbb4a26 (#603, D17), the `"col"::float`
- * wording of 3369eac (D14) and the standard status phrase of 7c327d3 (#633, `httpStatusPhrase`, D18). `makeCkanRequest` keeps ondata's fetch path (the one its Worker runs: identity
+ * wording of 3369eac (D14), the standard status phrase of 7c327d3 (#633, `httpStatusPhrase`, D18), and of D19:
+ * the hints of 4ed87ef (#608), 0dc8ce9 (#622), 17196f1 (#623) and dbe5bc2 (#629, `SQL_FUNCTION_REWRITES`),
+ * `CkanNotApiError` and `describeNonCkanBody` of f6df426 (#624, #625), and `stripApiPath` of fead8c9 (#617).
+ * As ondata's decoder, the body is trimmed before it is parsed. `makeCkanRequest` keeps ondata's fetch path (the one its Worker runs: identity
  * encoding, browser User-Agent with one honest retry for an Anubis page, 30 s timeout covering
  * the body, five redirect hops, result cache with ondata's TTL table) but sends through the
  * core HTTP client, which owns the SSRF guards, size caps, rate limit and Anubis retry.
@@ -447,9 +450,11 @@ export async function makeCkanRequest<T>(
     throw httpError(response.status, body, action, serverUrl);
   }
 
-  let decodedData: unknown = response.text;
+  // ondata's decoder trims the text before parsing it (safe-http.ts), so a body of only whitespace is empty.
+  const bodyText = (response.text ?? "").trim();
+  let decodedData: unknown = bodyText;
   try {
-    decodedData = JSON.parse(response.text ?? "");
+    decodedData = JSON.parse(bodyText);
   } catch { /* not JSON: kept as text, so the success check below fails */ }
 
   if (decodedData && (decodedData as { success?: boolean }).success === true) {

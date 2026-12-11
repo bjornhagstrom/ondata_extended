@@ -2,7 +2,8 @@
  * CKAN DataStore tools
  *
  * Ported from ondata/ckan-mcp-server src/tools/datastore.ts at 09e8cdc (MIT, see NOTICE.md),
- * with the object `q` of ondata bbb4a26 (#603, D17).
+ * with the object `q` of ondata bbb4a26 (#603, D17) and the column-quoting line of the `sql` argument of
+ * 4ed87ef (#608, D19).
  */
 
 import { z } from "zod";
