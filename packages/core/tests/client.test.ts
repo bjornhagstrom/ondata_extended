@@ -268,10 +268,14 @@ describe("HttpClient against a live server", () => {
 
     it("ignores a value that is not a positive number", async () => {
       const client = new HttpClient(settings(ROOMY));
-      for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      for (const bad of [0, 0.5, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
         const res = await client.request(`${base}/chunked-big`, {}, { ...PRIVATE, maxResponseBytes: bad });
         expect(res.text!.length).toBe(40 * 1024);
       }
+      // Nor does it lower the unpack cap of an undeclared gzip body to the wire cap.
+      const wide = new HttpClient(settings({ maxResponseBytes: 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024 }));
+      const res = await wide.request(`${base}/gzip-undeclared-bomb`, {}, { ...PRIVATE, maxResponseBytes: 0 });
+      expect(res.text!.length).toBe(2 * 1024 * 1024);
     });
 
     it("does not serve an answer cached under a larger cap", async () => {

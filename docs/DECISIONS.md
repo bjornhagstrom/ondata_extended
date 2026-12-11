@@ -1895,7 +1895,7 @@ because they close holes our CKAN profile shares with ondata's code at `09e8cdc`
   statuses ondata's does not (423 to 425, 507, 508). Rule 4 asks for ondata's text, so the profile keeps ondata's list
   (`httpStatusPhrase`). We reported the free-text phrase to ondata ourselves.
 - Deviation D18, with the parity case `package-search-or-md` checked against ondata's answer with exactly the notes
-  change applied. 20 ondata tests ported (`docs/test-parity.md`).
+  change applied. 19 ondata tests ported (ondata's Workers status case is the Node case here) (`docs/test-parity.md`).
 - **Not yet ported**, each its own round later. The watch baseline stays at `c3d7dc0` until they are done or dismissed:
   - CKAN error hints and behaviour: #608, #611, #617, #622 to #625, #629, #630.
   - `CKAN_AUDIT_LOG` (#606).

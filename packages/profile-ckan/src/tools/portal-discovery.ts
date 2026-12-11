@@ -2,7 +2,8 @@
  * Portal Discovery tool — finds CKAN portals via datashades.info registry
  *
  * Ported from ondata/ckan-mcp-server src/tools/portal-discovery.ts at 09e8cdc (MIT, see NOTICE.md),
- * with ondata 9e52cfa (#598, null registry fields, D15) and 81fad15 (#600, response_format, D16).
+ * with ondata 9e52cfa (#598, null registry fields, D15), 81fad15 (#600, response_format, D16), 55e6f57 (#616,
+ * links and cells kept on their line) and 7c327d3 (#633, the standard status phrase) (D18).
  */
 
 import { z } from "zod";

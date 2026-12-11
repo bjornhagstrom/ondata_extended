@@ -120,7 +120,8 @@ export async function querySparqlEndpoint(ctx: EngineContext, endpointUrl: strin
 
     return (await response.json()) as SparqlResults;
   } catch (error) {
-    if (error instanceof ResponseTooLargeError) {
+    // ondata's text when this call's cap fired; a lower cap of the deployment's keeps the core's message.
+    if (error instanceof ResponseTooLargeError && error.bytes > SPARQL_MAX_RESPONSE_BYTES) {
       throw new Error(`SPARQL response too large (over ${SPARQL_MAX_RESPONSE_BYTES} bytes). Add a LIMIT or select fewer variables.`, { cause: error });
     }
     if (error instanceof Error && error.name === "AbortError") {

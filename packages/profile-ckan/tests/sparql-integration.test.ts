@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { formatSparqlMarkdown, formatSparqlJson, querySparqlEndpoint as querySparqlEndpointWithCtx, validateSelectQuery, injectLimit, SPARQL_MAX_RESPONSE_BYTES } from '../src/tools/sparql.js';
 import { __setDnsResolverForTests, summarizeToolError } from '@ondata-extended/core';
-import { ckanContext, fetchedHeaders } from './helpers.js';
+import { ckanContext, ckanEngine, fetchedHeaders } from './helpers.js';
 
 const querySparqlEndpoint = (endpointUrl: string, query: string) => querySparqlEndpointWithCtx(ckanContext(), endpointUrl, query);
 
@@ -313,6 +313,14 @@ describe('sparql_query', () => {
       } finally {
         server.close();
       }
+    });
+
+    // Not in ondata: a deployment cap below 8 MiB keeps the core's message, which does not name 8 MiB.
+    it('keeps the core message when a lower deployment cap fires', async () => {
+      (fetch as unknown as ReturnType<typeof vi.fn>).mockResolvedValue(new Response(' '.repeat(2 * 1024 * 1024), { status: 200 }));
+      const ctx = ckanContext(ckanEngine({ CKAN_MAX_RESPONSE_BYTES: String(1024 * 1024) }));
+      const err = await querySparqlEndpointWithCtx(ctx, 'https://data.europa.eu/sparql', 'SELECT * WHERE { }').then(() => new Error('resolved'), (e: Error) => e);
+      expect(err.message).toMatch(/^Response too large/);
     });
 
     // Not in ondata: the cap is this call's only. The same body under the core's own cap is read.

@@ -3,8 +3,8 @@
  *
  * Ported from ondata/ckan-mcp-server src/utils/http.ts at 09e8cdc (MIT, see NOTICE.md). The
  * error classes, `extractCkanErrorMessage`, `httpError` and `formatCkanError` are ondata's,
- * unchanged, plus the `datastore_search` 409 hint of ondata bbb4a26 (#603, D17) and the `"col"::float`
- * wording of 3369eac (D14). `makeCkanRequest` keeps ondata's fetch path (the one its Worker runs: identity
+ * unchanged, plus the `datastore_search` 409 hint of ondata bbb4a26 (#603, D17), the `"col"::float`
+ * wording of 3369eac (D14) and the standard status phrase of 7c327d3 (#633, `httpStatusPhrase`, D18). `makeCkanRequest` keeps ondata's fetch path (the one its Worker runs: identity
  * encoding, browser User-Agent with one honest retry for an Anubis page, 30 s timeout covering
  * the body, five redirect hops, result cache with ondata's TTL table) but sends through the
  * core HTTP client, which owns the SSRF guards, size caps, rate limit and Anubis retry.

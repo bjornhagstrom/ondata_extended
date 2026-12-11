@@ -294,18 +294,20 @@ function withoutCredentials(init: RequestInit): RequestInit {
 }
 
 /**
+ * The caller's own body cap (`maxResponseBytes`), as a whole number of bytes, when it is lower than the engine's;
+ * otherwise undefined. A value below one byte, or not a finite number, is ignored rather than read as a cap.
+ */
+function ownBodyCap(s: { maxResponseBytes: number }, opts: FetchOptions): number | undefined {
+  const own = opts.maxResponseBytes;
+  if (typeof own !== "number" || !Number.isFinite(own) || own < 1) return undefined;
+  const whole = Math.floor(own);
+  return whole < s.maxResponseBytes ? whole : undefined;
+}
+
+/**
  * A gzip body the server did not declare (no Content-Encoding, or `identity`, so the runtime left it packed),
  * recognised by its magic bytes, as ondata's decoder did on Node.
  */
-/**
- * The body cap for one request: the caller's `maxResponseBytes` when it is lower than the engine's,
- * else the engine's. A value that is not a positive number is ignored rather than read as no cap.
- */
-function bodyCap(s: { maxResponseBytes: number }, opts: FetchOptions): number {
-  const own = opts.maxResponseBytes;
-  return typeof own === "number" && Number.isFinite(own) && own > 0 ? Math.min(Math.floor(own), s.maxResponseBytes) : s.maxResponseBytes;
-}
-
 function isUndeclaredGzip(bytes: Uint8Array, headers: Record<string, string>): boolean {
   // As ondata: unpack by magic bytes unless the header named a coding the runtime already undid.
   return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b && !/gzip|br|deflate/i.test(headers["content-encoding"] ?? "");
@@ -355,7 +357,8 @@ export class HttpClient {
     // Only string or empty bodies are cacheable: a stream cannot be part of a key.
     const cache = opts.cache && opts.cache.ttlSeconds > 0 && s.cache && body !== undefined ? s.cache : null;
     // A lower body cap is part of the key: an answer cached under a larger one may exceed it.
-    const capKey = opts.maxResponseBytes !== undefined ? [bodyCap(s, opts)] : [];
+    const own = ownBodyCap(s, opts);
+    const capKey = own !== undefined ? [own] : [];
     const cacheKey = cache ? await buildCacheKey([method, url, body, opts.cache?.key ?? null, ...capKey]) : "";
 
     if (cache) {
@@ -497,7 +500,8 @@ export class HttpClient {
       }
 
       const declared = Number(response.headers.get("content-length"));
-      const cap = bodyCap(s, opts);
+      const own = ownBodyCap(s, opts);
+      const cap = own ?? s.maxResponseBytes;
       if (Number.isFinite(declared) && declared > cap) {
         await response.body?.cancel().catch(() => undefined);
         throw new ResponseTooLargeError(declared, url);
@@ -513,7 +517,7 @@ export class HttpClient {
         if (controller.signal.aborted) throw timeoutError();
         throw new TransportError(`Network error: ${error instanceof Error ? error.message : String(error)}`, url);
       }
-      if (isUndeclaredGzip(bytes, responseHeaders)) bytes = await gunzipBounded(bytes, opts.maxResponseBytes !== undefined ? Math.min(cap, s.maxDecompressedBytes) : s.maxDecompressedBytes, url);
+      if (isUndeclaredGzip(bytes, responseHeaders)) bytes = await gunzipBounded(bytes, own !== undefined ? Math.min(own, s.maxDecompressedBytes) : s.maxDecompressedBytes, url);
       return {
         url: finalUrl,
         status: response.status,

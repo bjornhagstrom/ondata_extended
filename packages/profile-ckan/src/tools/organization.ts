@@ -1,7 +1,8 @@
 /**
  * CKAN Organization tools
  *
- * Ported from ondata/ckan-mcp-server src/tools/organization.ts at 09e8cdc (MIT, see NOTICE.md).
+ * Ported from ondata/ckan-mcp-server src/tools/organization.ts at 09e8cdc (MIT, see NOTICE.md), with
+ * the name-only list kept on its line of ondata 55e6f57 (#616, D18).
  */
 
 import { z } from "zod";
