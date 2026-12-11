@@ -99,8 +99,10 @@ export interface FetchOptions {
   errorBodyPrefixBytes?: number;
   /**
    * The most a 2xx body may weigh for this request, in bytes, counted after decompression. It can
-   * only lower the engine's cap (`maxResponseBytes`, 32 MiB by default), never raise it; past it
-   * the request throws `ResponseTooLargeError` and the rest is never downloaded. For a caller
+   * only lower the engine's caps, never raise them: the wire cap (`maxResponseBytes`, 32 MiB by
+   * default) for the body as read, and the decompressed cap (64 MiB by default) for a gzip body the
+   * server did not declare, which the core unpacks itself. A value below one byte, or not finite, is
+   * ignored. Past it the request throws `ResponseTooLargeError` and the rest is never downloaded. For a caller
    * whose upstream may answer far more than it can use, such as a SPARQL endpoint that ignores
    * LIMIT, where parsed JSON takes several times its size in a 128 MB isolate.
    */

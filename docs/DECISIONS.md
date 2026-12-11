@@ -1887,8 +1887,9 @@ because they close holes our CKAN profile shares with ondata's code at `09e8cdc`
   - `ckan_find_portals` builds its links with `markdownLink`. It is a generic Markdown helper, so it went into the core
     next to `sanitizeInline`, byte for byte as ondata's.
   - A SPARQL answer is refused past 8 MiB decoded. Our core already capped every body at 32 MiB (D11). The lower cap
-    needed a new per-request option in the contract, `FetchOptions.maxResponseBytes`. It can only lower the engine's
-    cap, and it is part of the cache key, so an answer cached under a larger cap is never served under a smaller one.
+    needed a new per-request option in the contract, `FetchOptions.maxResponseBytes`. It counts decoded bytes and can
+    only lower the engine's caps (the wire cap, and the decompressed cap for gzip the server did not declare). It is
+    part of the cache key, so an answer cached under a larger cap is never served under a smaller one.
     The refusal reads as ondata's.
 - **Ported: `7c327d3`** (#633): error messages name the standard phrase for a status, never the phrase the server
   sent: CKAN, SPARQL, MQA and the registry. The core has its own phrase table (`reasonPhrase`), but it names five
