@@ -20,6 +20,11 @@ const V = "http://example.org/v/";
 const TTL = join(FIX, "sample.ttl");
 const NT = join(FIX, "sample.nt");
 const RDF = join(FIX, "sample.rdf");
+const XL_EV = join(FIX, "xl-eurovoc.rdf");
+const XL_AG = join(FIX, "xl-agrovoc.nt");
+const XL_BLANK = join(FIX, "xl-blank.ttl");
+const EV = "http://example.org/ev/";
+const AG = "http://example.org/ag/";
 
 /** A zip archive (stored or deflated entries, optionally flagged as encrypted), as a zip tool writes it. */
 function zipOf(entries: { name: string; data: Buffer; store?: boolean; flags?: number }[]): Buffer {
@@ -81,7 +86,7 @@ describe("from triples to snapshot lines", () => {
     // Links filled from the other side; the link to the deprecated p9 dropped and counted.
     expect(l.get(`${V}p3`)).toMatchObject({ broader: [`${V}p2`], narrower: [`${V}p4`], related: [`${V}p2`] });
     expect(l.get(`${V}p4`)).toMatchObject({ prefLabel: { fi: "vasarat" }, broader: [`${V}p3`], example: { fi: ["kirvesmiehen vasara"] } });
-    expect(counts).toEqual({ concepts: 4, deprecated: 1, unreadable: 0, outsideScheme: 1, prefLabelFallback: 0, linksDropped: 1 });
+    expect(counts).toEqual({ concepts: 4, deprecated: 1, unreadable: 0, outsideScheme: 1, prefLabelFallback: 0, linksDropped: 1, xlLabels: 0, xlLabelsDropped: 0, plainLabelsDropped: 0 });
   });
 
   it("states what the scheme says about itself", async () => {
@@ -211,6 +216,88 @@ describe("from triples to snapshot lines", () => {
     await expect(collect(join(FIX, "sample.ttl"), "ntriples")).rejects.toThrow();
     await expect(collect(join(FIX, "sample.ttl"), "rdfxml")).rejects.toThrow();
     await expect(collect(RDF, "turtle")).rejects.toThrow();
+  });
+});
+
+describe("SKOS-XL labels", () => {
+  it("reads labels stated as label resources after the concept, as EuroVoc does, and drops an ended one with its plain twin", async () => {
+    const { lines, counts } = (await collect(XL_EV, "rdfxml")).build({ scheme: `${EV}100141` });
+    expect(lines).toEqual([
+      {
+        uri: `${EV}4488`, prefLabel: { en: "information technology", sv: "informationsteknik" },
+        // "Datenverarbeitung" only by a deprecated label resource (and its plain twin); "EDV" by a deprecated one and a current one.
+        altLabel: { de: ["EDV"], en: ["IT"] },
+        narrower: [`${EV}c_bf1e2c81`], topConceptOf: [`${EV}100141`], inScheme: [`${EV}100141`], created: "1995-10-02"
+      },
+      { uri: `${EV}c_bf1e2c81`, prefLabel: { en: "big data", sv: "stordata" }, broader: [`${EV}4488`], inScheme: [`${EV}100141`] }
+    ]);
+    expect(counts).toEqual({ concepts: 2, deprecated: 0, unreadable: 0, outsideScheme: 1, prefLabelFallback: 0, linksDropped: 0, xlLabels: 7, xlLabelsDropped: 2, plainLabelsDropped: 1 });
+  });
+
+  it("gives the same lines from the label resources alone as from both ways of stating them", async () => {
+    const both = (await collect(XL_EV, "rdfxml")).build({ scheme: `${EV}100141` });
+    const plainGone = readFileSync(XL_EV, "utf8").replace(/\s*<(prefLabel|altLabel) xmlns="http:\/\/www\.w3\.org\/2004\/02\/skos\/core#"[^>]*>[^<]*<\/\1>/g, "");
+    expect(plainGone).not.toMatch(/skos\/core#" xml:lang/);
+    const xl = new SkosCollector();
+    await readInto(xl, Readable.from([plainGone]), "rdfxml");
+    const alone = xl.build({ scheme: `${EV}100141` });
+    expect(alone.lines).toEqual(both.lines);
+    expect(alone.counts).toEqual({ ...both.counts, plainLabelsDropped: 0 });
+    // Without the label resources' texts (the converter before SKOS-XL), these concepts had no line at all.
+    expect(alone.lines.every((l) => l.prefLabel)).toBe(true);
+  });
+
+  it("reads labels stated only as label resources before the concept, as AGROVOC does: hidden, deprecated and missing ones", async () => {
+    const { lines, counts } = (await collect(XL_AG, "ntriples")).build();
+    const l = byUri(lines);
+    expect([...l.keys()]).toEqual([`${AG}c_12332`, `${AG}c_1474`]); // no label resource became a line, though one has a date
+    expect(l.get(`${AG}c_12332`)).toEqual({
+      uri: `${AG}c_12332`,
+      prefLabel: { en: "maize", es: "maíz", fr: "blé d'Inde" }, // two French preferred labels: the second becomes an alternative
+      altLabel: { en: ["corn"], fr: ["maïs"] }, // "Indian corn" deprecated, xl_en_nowhere without a literal form
+      hiddenLabel: { "pt-br": ["milho"] },
+      broader: [`${AG}c_1474`], inScheme: ["http://example.org/ag"]
+    }); // a definition stated as a resource (rdf:value) is not read
+    expect(l.get(`${AG}c_1474`)).toEqual({ uri: `${AG}c_1474`, prefLabel: { en: "cereals" }, narrower: [`${AG}c_12332`], topConceptOf: ["http://example.org/ag"] });
+    expect(counts).toMatchObject({ concepts: 2, xlLabels: 7, xlLabelsDropped: 2, plainLabelsDropped: 0 });
+    const en = byUri((await collect(XL_AG, "ntriples")).build({ languages: ["en"] }).lines);
+    expect(en.get(`${AG}c_12332`)).toMatchObject({ prefLabel: { en: "maize" }, altLabel: { en: ["corn"] } });
+    expect(en.get(`${AG}c_12332`)!.hiddenLabel).toBeUndefined();
+  });
+
+  it("reads blank label resources, and leaves out a deprecated one, its plain twin and one without a literal form", async () => {
+    const { lines, counts } = (await collect(XL_BLANK)).build();
+    expect(lines).toEqual([{ uri: "http://example.org/b/a", prefLabel: { en: "apples" }, altLabel: { fr: ["pomes"] }, hiddenLabel: { en: ["pomes"] } }]);
+    expect(counts).toMatchObject({ xlLabels: 1, xlLabelsDropped: 2, plainLabelsDropped: 1 });
+  });
+
+  it("gives the same lines when built twice, takes no triple after building, and matches the profile's own parser", async () => {
+    const c = await collect(XL_AG, "ntriples");
+    const first = c.build();
+    expect(c.build()).toEqual(first);
+    expect(() => c.add({ termType: "NamedNode", value: `${AG}c_1474` }, { termType: "NamedNode", value: "http://www.w3.org/2008/05/skos-xl#altLabel" }, { termType: "BlankNode", value: "late" })).toThrow(/already built/);
+    const s = parseSnapshot(first.lines.map((l) => JSON.stringify(l)).join("\n"))!;
+    const maize = s.byUri.get(`${AG}c_12332`)!;
+    expect(maize.labels).toEqual({ en: "maize", es: "maíz", fr: "blé d'Inde" });
+    expect(maize.hiddenLabels).toEqual([{ value: "milho", lang: "pt-br" }]);
+  });
+
+  it("never takes a label resource's literal form for a label of a concept that does not name it", () => {
+    const c = new SkosCollector();
+    const n = (v: string) => ({ termType: "NamedNode" as const, value: v });
+    const XLNS = "http://www.w3.org/2008/05/skos-xl#";
+    c.add(n(`${V}x`), n("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"), n("http://www.w3.org/2004/02/skos/core#Concept"));
+    c.add(n(`${V}x`), n(`${XLNS}prefLabel`), { termType: "BlankNode", value: "b1" });
+    c.add({ termType: "BlankNode", value: "b1" }, n(`${XLNS}literalForm`), { termType: "Literal", value: "x", language: "en" });
+    // Nor a deprecated named node like it for that blank label resource.
+    c.add(n("_:b1"), n("http://www.w3.org/2002/07/owl#deprecated"), { termType: "Literal", value: "true", language: "" });
+    // A named node whose IRI looks like a blank node's key is another resource.
+    c.add(n("_:b2"), n(`${XLNS}literalForm`), { termType: "Literal", value: "wrong", language: "en" });
+    c.add(n(`${V}x`), n(`${XLNS}altLabel`), { termType: "BlankNode", value: "b2" });
+    c.add(n(`${V}x`), n(`${XLNS}altLabel`), { termType: "Literal", value: "a literal is no label resource", language: "en" });
+    const { lines, counts } = c.build();
+    expect(lines).toEqual([{ uri: `${V}x`, prefLabel: { en: "x" } }]);
+    expect(counts).toMatchObject({ xlLabels: 1, xlLabelsDropped: 1 });
   });
 });
 
@@ -540,6 +627,19 @@ describe("the command line", () => {
     expect(ok.stdout).toMatch(/"concepts":4/);
     expect(ok.stderr).toBe(""); // the sample names its licence
     expect(JSON.parse(readFileSync(metaPathOf(join(dir, "v.ndjson")), "utf8")).languages).toEqual(["sv", "en"]);
+  });
+
+  it("takes --max-mb as the cap on the dump's size, a whole number of megabytes", () => {
+    const out = join(dir, "v.ndjson");
+    for (const bad of ["0", "-1", "1.5", "x", "1e3", "1000000"]) expect(run("--source", XL_AG, "--out", out, "--max-mb", bad).status).toBe(2);
+    const big = join(dir, "big.nt");
+    writeFileSync(big, readFileSync(XL_AG, "utf8") + `# ${"x".repeat(1024 * 1024)}\n`);
+    const capped = run("--source", big, "--out", out, "--max-mb", "1");
+    expect(capped.status).toBe(1);
+    expect(capped.stderr).toMatch(/larger than 1048576 bytes/);
+    const ok = run("--source", big, "--out", out, "--max-mb", "2");
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toMatch(/"concepts":2,.*"xlLabels":7/);
   });
 
   it("reads one entry of a zip archive as RDF/XML when told", () => {

@@ -1,0 +1,29 @@
+<http://example.org/ag/xl_en_1299485662139> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2008/05/skos-xl#Label> .
+<http://example.org/ag/xl_en_1299485662139> <http://purl.org/dc/terms/created> "2011-03-07T15:34:22Z"^^<http://www.w3.org/2001/XMLSchema#dateTime> .
+<http://example.org/ag/xl_en_1299485662139> <http://www.w3.org/2008/05/skos-xl#literalForm> "maize"@en .
+<http://example.org/ag/xl_es_1299485662140> <http://www.w3.org/2008/05/skos-xl#literalForm> "maíz"@es .
+<http://example.org/ag/xl_pt-BR_f3e754c1> <http://www.w3.org/2008/05/skos-xl#literalForm> "milho"@pt-BR .
+<http://example.org/ag/xl_en_corn> <http://www.w3.org/2008/05/skos-xl#literalForm> "corn"@en .
+<http://example.org/ag/xl_en_corn2> <http://www.w3.org/2008/05/skos-xl#literalForm> "Indian corn"@en .
+<http://example.org/ag/xl_en_corn2> <http://www.w3.org/2002/07/owl#deprecated> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.org/ag/xl_fr_mais> <http://www.w3.org/2008/05/skos-xl#literalForm> "maïs"@fr .
+<http://example.org/ag/xl_fr_mais2> <http://www.w3.org/2008/05/skos-xl#literalForm> "blé d'Inde"@fr .
+<http://example.org/ag/c_12332> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#Concept> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2004/02/skos/core#inScheme> <http://example.org/ag> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2004/02/skos/core#broader> <http://example.org/ag/c_1474> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2004/02/skos/core#notation> "12332" .
+<http://example.org/ag/c_12332> <http://www.w3.org/2008/05/skos-xl#prefLabel> <http://example.org/ag/xl_en_1299485662139> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2008/05/skos-xl#prefLabel> <http://example.org/ag/xl_es_1299485662140> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2008/05/skos-xl#prefLabel> <http://example.org/ag/xl_fr_mais> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2008/05/skos-xl#prefLabel> <http://example.org/ag/xl_fr_mais2> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2008/05/skos-xl#altLabel> <http://example.org/ag/xl_en_corn> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2008/05/skos-xl#altLabel> <http://example.org/ag/xl_en_corn2> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2008/05/skos-xl#hiddenLabel> <http://example.org/ag/xl_pt-BR_f3e754c1> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2008/05/skos-xl#altLabel> <http://example.org/ag/xl_en_nowhere> .
+<http://example.org/ag/c_12332> <http://www.w3.org/2004/02/skos/core#definition> <http://example.org/ag/xDef_94652c03> .
+<http://example.org/ag/xDef_94652c03> <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> "A cereal."@en .
+<http://example.org/ag/c_1474> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#Concept> .
+<http://example.org/ag/c_1474> <http://www.w3.org/2004/02/skos/core#topConceptOf> <http://example.org/ag> .
+<http://example.org/ag/c_1474> <http://www.w3.org/2008/05/skos-xl#prefLabel> <http://example.org/ag/xl_en_1474> .
+<http://example.org/ag> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2004/02/skos/core#ConceptScheme> .
+<http://example.org/ag/xl_en_1474> <http://www.w3.org/2008/05/skos-xl#literalForm> "cereals"@en .
