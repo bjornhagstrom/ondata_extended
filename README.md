@@ -8,6 +8,7 @@ A modular MCP server platform in TypeScript: a backend-agnostic **core** with pl
   [ondata/ckan-mcp-server](https://github.com/ondata/ckan-mcp-server) (MIT); see `NOTICE.md`.
 - `packages/profile-contract`: the types between core and profiles.
 - `packages/profile-skos`: a general SKOS vocabulary profile (`vocab_*` tools) with backend adapters; TemaTres first.
+  What its answers leave out or change from each source: `docs/vocabulary-data.md`.
 - `packages/host-vocab`: the vocabulary deployment (stdio binary `vocab-mcp-server`, Node HTTP, Cloudflare Worker);
   being made a private production service with frozen tools (`docs/vocab-service.md`).
 - `packages/profile-ckan`: the CKAN profile, behaving as ondata/ckan-mcp-server 0.4.138 (commit `09e8cdc`): the same
@@ -78,7 +79,7 @@ npm install
 npm run check        # typecheck, boundaries, Workers bundle, tests
 npm run build        # packages/host-{vocab,ckan,parliament,example}/dist/{index,worker}.js
 npm run smoke:vocab  # known answers against the live test vocabulary
-npm run smoke:skos-adapters  # known answers from Finto, UNESCO, AGROVOC (Skosmos), id.kb.se (KB), EuroVoc (SPARQL)
+npm run smoke:skos-adapters  # known answers from Finto, UNESCO, AGROVOC (Skosmos), id.kb.se (KB), EuroVoc and AGROVOC (SPARQL)
 npm run smoke:ckan   # ondata's known answers against live CKAN portals (builds first)
 npm run smoke:example # known answers against the Senate's Akoma Ntoso files on GitHub (builds first)
 ```

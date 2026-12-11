@@ -37,6 +37,9 @@ interface Expect {
   idsEqual?: string[];
   length?: number;
   startsWith?: string;
+  /** A list of labels (`{ value }`) that has, or lacks, a label with this text; give both, so an empty list fails. */
+  hasValue?: string;
+  lacksValue?: string;
 }
 interface Case { name: string; tool: string; args: Record<string, unknown>; expect: Expect; unlisted?: boolean }
 const smoke = JSON.parse(readFileSync(join(import.meta.dirname, "smoke", "adapters.json"), "utf8")) as {
@@ -46,6 +49,7 @@ const smoke = JSON.parse(readFileSync(join(import.meta.dirname, "smoke", "adapte
 };
 
 const at = (obj: unknown, path: string) => path.split(".").reduce<unknown>((o, k) => (o == null ? o : (o as Record<string, unknown>)[k]), obj);
+const valuesOf = (v: unknown) => (Array.isArray(v) ? v.map((x: { value?: unknown }) => x.value) : undefined);
 const idsOf = (v: unknown) => (Array.isArray(v) ? v.map((x: { id?: unknown }) => x.id) : undefined);
 
 /** What is wrong with a tool's answer for this case; null when it is the known answer. */
@@ -56,7 +60,7 @@ function problem(c: Case, text: string, isError: boolean): string | null {
     return e.textContains && !text.includes(e.textContains) ? `error text lacks "${e.textContains}": ${text.slice(0, 200)}` : null;
   }
   if (isError) return `tool error: ${text.slice(0, 300)}`;
-  const checks = ["equals", "containsId", "firstId", "idsEqual", "length", "startsWith"] as const;
+  const checks = ["equals", "containsId", "firstId", "idsEqual", "length", "startsWith", "hasValue"] as const;
   if (!e.jsonPath || !checks.some((k) => k in e)) return `the case names no check (${checks.join(", ")})`;
   const data = JSON.parse(text) as Record<string, unknown>;
   const v = at(data, e.jsonPath);
@@ -66,6 +70,8 @@ function problem(c: Case, text: string, isError: boolean): string | null {
   if (e.idsEqual && JSON.stringify(idsOf(v)) !== JSON.stringify(e.idsEqual)) return `${e.jsonPath} ids ${JSON.stringify(idsOf(v))}, expected ${JSON.stringify(e.idsEqual)}`;
   if (e.length !== undefined && (!Array.isArray(v) || v.length !== e.length)) return `${e.jsonPath} has ${Array.isArray(v) ? v.length : "no"} items, expected ${e.length}`;
   if (e.startsWith && !(typeof v === "string" && v.startsWith(e.startsWith))) return `${e.jsonPath} = ${JSON.stringify(v)}, expected to start with ${e.startsWith}`;
+  if (e.hasValue && !valuesOf(v)?.includes(e.hasValue)) return `${e.jsonPath} lacks the label "${e.hasValue}": ${JSON.stringify(valuesOf(v)?.slice(0, 20))}`;
+  if (e.lacksValue && (!valuesOf(v) || valuesOf(v)!.includes(e.lacksValue))) return `${e.jsonPath} has the label "${e.lacksValue}", or is no list`;
   return null;
 }
 

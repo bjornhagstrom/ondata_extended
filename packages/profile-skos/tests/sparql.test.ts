@@ -177,6 +177,96 @@ describe("the SPARQL adapter", () => {
     expect(queries("concept")[0]).toContain(`<${BIG_DATA}> skos:inScheme <${SCHEME}>`);
   });
 
+  it("reads a concept's SKOS-XL labels, leaving out deprecated ones and the plain labels that repeat them", async () => {
+    const S = "http://www.w3.org/2004/02/skos/core#";
+    const X = "http://www.w3.org/2008/05/skos-xl#";
+    const row = (p: string, value: string, lang: string, d?: string) => ({
+      p: { type: "uri", value: p }, o: { type: "literal", value, "xml:lang": lang },
+      ...(d ? { d: { type: "typed-literal", value: d, datatype: "http://www.w3.org/2001/XMLSchema#boolean" } } : {})
+    });
+    overrides.set("concept", () => results(["p", "o", "d"], [
+      { p: { type: "uri", value: `${S}inScheme` }, o: { type: "uri", value: SCHEME } },
+      row(`${S}prefLabel`, "drug monitoring", "en"), row(`${X}prefLabel`, "drug monitoring", "en"),
+      // Ended (EuroVoc writes 1, AGROVOC true), stated plain too: both left out.
+      row(`${S}altLabel`, "EMCDDA", "en"), row(`${X}altLabel`, "EMCDDA", "en", "1"),
+      row(`${S}altLabel`, "ECNN", "sv"), row(`${X}altLabel`, "ECNN", "sv", "true"),
+      // Ended in one label resource, current in another: kept.
+      row(`${S}altLabel`, "EUDA", "en"), row(`${X}altLabel`, "EUDA", "en", "true"), row(`${X}altLabel`, "EUDA", "en"),
+      // The same text ended as another property, or in another language: kept.
+      row(`${S}altLabel`, "drugs agency", "en"), row(`${X}hiddenLabel`, "drugs agency", "en", "1"),
+      row(`${S}altLabel`, "Drogenagentur", "de"), row(`${X}altLabel`, "Drogenagentur", "en", "1"),
+      // Not deprecated (false), and only in SKOS-XL: kept.
+      row(`${X}altLabel`, "drug agency", "en", "false"), row(`${X}hiddenLabel`, "durg agency", "en")
+    ]));
+    overrides.set("path", () => results(["a", "b"], []));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "5757" });
+    expect(concept.prefLabel).toBe("drug monitoring");
+    expect(concept.altLabels).toEqual([
+      { value: "EUDA", lang: "en" }, { value: "drugs agency", lang: "en" }, { value: "Drogenagentur", lang: "de" }, { value: "drug agency", lang: "en" }
+    ]);
+    expect(concept.hiddenLabels).toEqual([{ value: "durg agency", lang: "en" }]);
+    const q = queries("concept")[0];
+    expect(q).toContain(`<${BASE}5757> ?p ?x . ?x skosxl:literalForm ?o . OPTIONAL { ?x owl:deprecated ?d }`);
+    expect(q).toContain("PREFIX skosxl: <http://www.w3.org/2008/05/skos-xl#>");
+  });
+
+  it("shows a concept whose preferred labels are all deprecated with its labels as stated", async () => {
+    const S = "http://www.w3.org/2004/02/skos/core#";
+    const X = "http://www.w3.org/2008/05/skos-xl#";
+    const ended = { type: "typed-literal", value: "1", datatype: "http://www.w3.org/2001/XMLSchema#boolean" };
+    const lit = (value: string) => ({ type: "literal", value, "xml:lang": "en" });
+    overrides.set("concept", () => results(["p", "o", "d"], [
+      { p: { type: "uri", value: `${S}inScheme` }, o: { type: "uri", value: SCHEME } },
+      { p: { type: "uri", value: `${S}prefLabel` }, o: lit("European Monitoring Centre for Drugs and Drug Addiction") },
+      { p: { type: "uri", value: `${X}prefLabel` }, o: lit("European Monitoring Centre for Drugs and Drug Addiction"), d: ended },
+      { p: { type: "uri", value: `${S}altLabel` }, o: lit("EMCDDA") },
+      { p: { type: "uri", value: `${X}altLabel` }, o: lit("EMCDDA"), d: ended }
+    ]));
+    overrides.set("path", () => results(["a", "b"], []));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "5757" });
+    expect([concept.prefLabel, concept.altLabels]).toEqual(["European Monitoring Centre for Drugs and Drug Addiction", [{ value: "EMCDDA", lang: "en" }]]);
+  });
+
+  it("shows an ended concept's labels stated only in SKOS-XL too", async () => {
+    const X = "http://www.w3.org/2008/05/skos-xl#";
+    const ended = { type: "typed-literal", value: "1", datatype: "http://www.w3.org/2001/XMLSchema#boolean" };
+    overrides.set("concept", () => results(["p", "o", "d"], [
+      { p: { type: "uri", value: "http://www.w3.org/2004/02/skos/core#inScheme" }, o: { type: "uri", value: SCHEME } },
+      { p: { type: "uri", value: `${X}prefLabel` }, o: { type: "literal", value: "EMCDDA", "xml:lang": "en" }, d: ended },
+      { p: { type: "uri", value: `${X}altLabel` }, o: { type: "literal", value: "drugs centre", "xml:lang": "en" }, d: ended }
+    ]));
+    overrides.set("path", () => results(["a", "b"], []));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "5757" });
+    expect([concept.prefLabel, concept.altLabels]).toEqual(["EMCDDA", [{ value: "drugs centre", lang: "en" }]]);
+  });
+
+  it("reads deprecation in any case and matches a label's language in any case, as the converter does", async () => {
+    const S = "http://www.w3.org/2004/02/skos/core#";
+    const X = "http://www.w3.org/2008/05/skos-xl#";
+    overrides.set("concept", () => results(["p", "o", "d"], [
+      { p: { type: "uri", value: `${S}inScheme` }, o: { type: "uri", value: SCHEME } },
+      { p: { type: "uri", value: `${S}prefLabel` }, o: { type: "literal", value: "lorry", "xml:lang": "en-GB" } },
+      { p: { type: "uri", value: `${S}altLabel` }, o: { type: "literal", value: "motor lorry", "xml:lang": "en-GB" } },
+      { p: { type: "uri", value: `${X}altLabel` }, o: { type: "literal", value: "motor lorry", "xml:lang": "en-gb" }, d: { type: "literal", value: " TRUE " } }
+    ]));
+    overrides.set("path", () => results(["a", "b"], []));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "c_1" });
+    expect([concept.prefLabel, concept.altLabels]).toEqual(["lorry", []]);
+  });
+
+  it("reads a concept whose labels are only in SKOS-XL", async () => {
+    const X = "http://www.w3.org/2008/05/skos-xl#";
+    overrides.set("concept", () => results(["p", "o", "d"], [
+      { p: { type: "uri", value: "http://www.w3.org/2004/02/skos/core#inScheme" }, o: { type: "uri", value: SCHEME } },
+      { p: { type: "uri", value: `${X}prefLabel` }, o: { type: "literal", value: "majs", "xml:lang": "sv" } },
+      { p: { type: "uri", value: `${X}prefLabel` }, o: { type: "literal", value: "maize", "xml:lang": "en" } },
+      { p: { type: "uri", value: `${X}altLabel` }, o: { type: "literal", value: "corn", "xml:lang": "en" } }
+    ]));
+    overrides.set("path", () => results(["a", "b"], []));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "c_12332" });
+    expect([concept.prefLabel, concept.lang, concept.altLabels]).toEqual(["maize", "en", [{ value: "corn", lang: "en" }]]);
+  });
+
   it("reads a concept by URI, and one with a longer path", async () => {
     const c = await client();
     expect((await asJson(c, "vocab_get_concept", { id: BIG_DATA })).concept.id).toBe("c_bf1e2c81");

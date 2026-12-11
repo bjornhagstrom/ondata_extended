@@ -7,13 +7,16 @@
  * `ext.adapter` is "sparql". `ext.conceptUriBase`, the text before the local id in concept URIs, gives short ids;
  * without it every concept is named by its whole URI. `ext.defaultLang` picks the labels (else English).
  *
- * Only plain SKOS is read (skos:prefLabel, not SKOS-XL). Every concept query requires `skos:inScheme` the scheme, so a
- * URI of another vocabulary on the same endpoint is not found. Read only: no changes.
+ * A concept's own labels are read both as plain SKOS and as SKOS-XL (`skosxl:prefLabel` and the others, through
+ * `skosxl:literalForm`); a deprecated SKOS-XL label is left out, with a plain label that repeats it, as the snapshot
+ * converter does, unless every preferred label of the concept is deprecated (then all are shown as stated). Search, suggestions and linked concepts' names read plain labels only (faster; EuroVoc's and AGROVOC's
+ * endpoints state every current label both ways). Every concept query requires `skos:inScheme` the scheme, so a URI of
+ * another vocabulary on the same endpoint is not found. Read only: no changes.
  */
 
 import type { EngineContext } from "@ondata-extended/profile-contract";
 import type { AdapterTexts, Concept, ConceptRef, HitList, Label, Mapping, Note, SchemeInfo, VocabularyAdapter, VocabularyInstance } from "../../model.js";
-import { DCT, PREFIXES, SKOS, SparqlProtocolError, TTL, iri, langLiteral, literal, select, type Row } from "./client.js";
+import { DCT, PREFIXES, SKOS, SKOSXL, SparqlProtocolError, TTL, iri, langLiteral, literal, select, type Row } from "./client.js";
 
 /** A SPARQL vocabulary listed without its endpoint, or with a scheme URI that is not an http(s) IRI. */
 export class SparqlConfigError extends Error {
@@ -104,6 +107,33 @@ function pick(labels: Label[], lang: string): Label | undefined {
 
 const labelFrom = (b: Row[string]): Label | undefined =>
   b && b.type !== "uri" && b.type !== "bnode" ? { value: b.value, ...(b["xml:lang"] ? { lang: b["xml:lang"] } : {}) } : undefined;
+
+/** `owl:deprecated` given as true: `true` (AGROVOC) or `1` (EuroVoc), as xsd:boolean or plain, as the converter reads it. */
+const isTrue = (b: Row[string]) => !!b && b.type !== "uri" && b.type !== "bnode" && /^(true|1)$/i.test(b.value.trim());
+
+/**
+ * A concept's labels of one property from its plain and SKOS-XL rows: the plain ones, without those that only a
+ * deprecated label resource states (same language, in any case, and text), then the current SKOS-XL ones not already
+ * there. `keepEnded`: deprecated label resources count as current ones.
+ */
+function mergedLabels(rows: Row[], prop: (typeof LABEL_PROPERTIES)[number], keepEnded = false): Label[] {
+  const key = (l: Label) => `${(l.lang ?? "").toLowerCase()}\u0000${l.value}`;
+  const current = new Map<string, Label>();
+  const ended = new Set<string>();
+  const plain: Label[] = [];
+  for (const r of rows) {
+    const l = labelFrom(r.o);
+    if (!l) continue;
+    if (r.p?.value === `${SKOS}${prop}`) plain.push(l);
+    else if (r.p?.value === `${SKOSXL}${prop}`) {
+      if (isTrue(r.d) && !keepEnded) ended.add(key(l));
+      else if (!current.has(key(l))) current.set(key(l), l);
+    }
+  }
+  const kept = plain.filter((l) => current.has(key(l)) || !ended.has(key(l)));
+  const have = new Set(kept.map(key));
+  return [...kept, ...[...current].filter(([k]) => !have.has(k)).map(([, l]) => l)];
+}
 
 /**
  * A FILTER keeping labels in the wanted language's base language and English, with any region or script (`langMatches`
@@ -322,9 +352,11 @@ LIMIT 500`, TTL.vocabulary),
     // inScheme too, so a concept with none of the others still has a row.
     const props = [...LABEL_PROPERTIES, ...NOTE_PROPERTIES, ...MAPPING_PROPERTIES, "broader", "related", "inScheme"].map((p) => `skos:${p}`);
     const [rows, up] = await Promise.all([
-      select(ctx, endpoint, `${PREFIXES}SELECT DISTINCT ?p ?o WHERE {
+      // SKOS-XL labels with their deprecation (`?d`), so ended labels can be left out.
+      select(ctx, endpoint, `${PREFIXES}SELECT DISTINCT ?p ?o ?d WHERE {
   ${s} skos:inScheme ${scheme} .
   { VALUES ?p { ${props.join(" ")} dct:created dct:modified } ${s} ?p ?o . }
+  UNION { VALUES ?p { skosxl:prefLabel skosxl:altLabel skosxl:hiddenLabel } ${s} ?p ?x . ?x skosxl:literalForm ?o . OPTIONAL { ?x owl:deprecated ?d } }
   UNION { ?o skos:broader ${s} . BIND(skos:narrower AS ?p) }
   UNION { ${s} skos:narrower ?o . BIND(skos:narrower AS ?p) }
   UNION { ?o skos:related ${s} . BIND(skos:related AS ?p) }
@@ -344,6 +376,10 @@ LIMIT 500`).catch(() => [] as Row[])
     const lang = langOf(instance);
     const values = (prop: string) => rows.filter((r) => r.p?.value === `${SKOS}${prop}`).map((r) => r.o).filter((o): o is NonNullable<typeof o> => !!o);
     const labels = (prop: string): Label[] => values(prop).map(labelFrom).filter((l): l is Label => !!l);
+    // A concept whose preferred labels are all ended (EuroVoc's 5757, the EMCDDA) is itself an ended one, which this
+    // adapter shows like any other: then its labels are given as stated, ended ones too, rather than none.
+    const concluded = mergedLabels(rows, "prefLabel").length === 0;
+    const own = (prop: (typeof LABEL_PROPERTIES)[number]) => mergedLabels(rows, prop, concluded);
     const uris = (prop: string) => [...new Set(values(prop).filter((o) => o.type === "uri").map((o) => o.value))];
 
     // The path: from the concept up through the first broader concept, until a top or a repeat.
@@ -365,7 +401,7 @@ LIMIT 500`).catch(() => [] as Row[])
     const linked = [...uris("broader"), ...uris("narrower"), ...uris("related"), ...chain];
     const names = await labelsOf(ctx, instance, linked);
     const refsOf = (prop: string) => uris(prop).map((u) => ref(instance, u, names.get(u)));
-    const pref = pick(labels("prefLabel"), lang);
+    const pref = pick(own("prefLabel"), lang);
     const notes: Note[] = [];
     for (const type of NOTE_PROPERTIES) {
       for (const l of labels(type)) notes.push({ type, value: l.value, ...(l.lang ? { lang: l.lang } : {}), sourceType: `skos:${type}` });
@@ -378,8 +414,8 @@ LIMIT 500`).catch(() => [] as Row[])
     const modified = date("modified");
     return {
       ...self,
-      altLabels: labels("altLabel"),
-      hiddenLabels: labels("hiddenLabel"),
+      altLabels: own("altLabel"),
+      hiddenLabels: own("hiddenLabel"),
       notes,
       broader: refsOf("broader"),
       narrower: refsOf("narrower"),
