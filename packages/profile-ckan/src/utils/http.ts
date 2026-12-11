@@ -41,6 +41,45 @@ export class CkanApiError extends Error {
   }
 }
 
+/**
+ * A 200 answer that is not a CKAN envelope (no `success` field): an HTML page, a WAF
+ * challenge, a site's catch-all route. Usually a wrong `server_url`, not an unsupported
+ * action (dati.comune.messina.it answers a SafeLine page on any wrong path).
+ */
+export class CkanNotApiError extends CkanApiError {
+  constructor(message: string, action: string, serverUrl?: string) {
+    super(message, undefined, action, serverUrl);
+    this.name = 'CkanNotApiError';
+  }
+}
+
+/**
+ * What kind of answer a body is when it is not a CKAN envelope, or null when it is one.
+ * Names only the kind, never the content (GHSA-6f9w).
+ */
+export function describeNonCkanBody(body: unknown): string | null {
+  if (body !== null && typeof body === 'object' && 'success' in body) return null;
+  if (body === null || body === undefined || body === '') return 'an empty answer';
+  if (typeof body === 'string') return /^\s*</.test(body) ? 'an HTML page' : 'a non-JSON answer';
+  return 'JSON that is not a CKAN response';
+}
+
+/**
+ * Rewrites for SQL functions CKAN portals commonly refuse in `datastore_search_sql`
+ * (403 "Not authorized to call function X"). Each rewrite was checked on
+ * donnees.montreal.ca on 2026-12-10, where the function is refused and the rewrite runs.
+ * The allowed list is per portal, so these are likely fixes, not guaranteed ones.
+ * `FILTER` is a clause, but CKAN names it as a function.
+ */
+const SQL_FUNCTION_REWRITES: Record<string, string> = {
+  filter: 'Instead of `COUNT(*) FILTER (WHERE cond)` write `COUNT(CASE WHEN cond THEN 1 END)`.',
+  nullif: 'Instead of `NULLIF(a, b)` write `CASE WHEN a = b THEN NULL ELSE a END`.',
+  coalesce: 'Instead of `COALESCE(a, b)` write `CASE WHEN a IS NULL THEN b ELSE a END`.',
+  cast: 'Instead of `CAST(x AS float)` write `x::float`: the `::` operator is not a function call.',
+  trim: 'Instead of `TRIM(x)` write `btrim(x)`.',
+  extract: 'Instead of `EXTRACT(year FROM d)` write `date_part(\'year\', d)`.',
+};
+
 const MAX_CKAN_REASON_LENGTH = 300;
 
 /**
@@ -199,11 +238,17 @@ export function formatCkanError(error: unknown, _toolName: string): string {
   const actionUnknown = error.ckanReason === `Action name not known: ${action}`;
 
   let hint = '';
-  if (status === 404) {
+  if (error instanceof CkanNotApiError) {
+    hint = '→ Check `server_url` against the portal\'s API documentation. The CKAN API may be under a different path, or the portal may use another platform or block automated clients.';
+  } else if (status === 404) {
     if (action === 'datastore_search_sql') {
       hint = noSqlEndpoint;
     } else if (action.startsWith('datastore_search')) {
       hint = '→ Get a valid resource_id first: call `ckan_package_show` on a dataset, then pick a resource where `datastore_active` is true.';
+    } else if (action === 'package_search') {
+      // A catalogue search, not a lookup by ID: a 404 means the endpoint wasn't found at
+      // this address, not that a dataset is missing (and not proof the portal isn't CKAN).
+      hint = '→ The CKAN search endpoint was not found at this address. Check `server_url` against the portal\'s API documentation. The CKAN API may be under a different path, or the portal may use another platform.';
     } else if (action === 'package_show') {
       hint = '→ Use `ckan_package_search` to find a valid dataset name or ID.';
     } else if (action === 'organization_show') {
@@ -228,7 +273,14 @@ export function formatCkanError(error: unknown, _toolName: string): string {
       hint = '→ The portal\'s firewall or bot protection refused the request (no CKAN answer). It is not a parameter problem and retrying will not help; the portal may be usable only from a browser.';
     } else if (action === 'datastore_search_sql') {
       // CKAN allows a fixed list of SQL functions and no system tables.
-      hint = '→ This SQL uses something not permitted on this portal (CKAN accepts a limited list of functions and no system tables such as information_schema). Rewrite the query without it, or use `ckan_datastore_search`. For a type conversion write `"col"::float` instead of `CAST(...)`: the `::` operator is not a function call.';
+      const refused = /call function (\w+)/i.exec(error.ckanReason)?.[1]?.toLowerCase();
+      // Own keys only: a name such as `constructor` would read an inherited property.
+      const rewrite = refused && Object.hasOwn(SQL_FUNCTION_REWRITES, refused) ? SQL_FUNCTION_REWRITES[refused] : undefined;
+      hint = '→ This SQL uses something not permitted on this portal (CKAN accepts a limited list of functions and no system tables such as information_schema). ' +
+        (rewrite
+          ? `${rewrite} `
+          : 'Rewrite the query without it, or use `ckan_datastore_search`. For a type conversion write `"col"::float` instead of `CAST(...)`. ') +
+        'Test one query before sending several: they fail the same way.';
     }
   } else if (status === 409 && action === 'datastore_search_sql' && /UndefinedColumn|column "[^"]*" does not exist|SyntaxError|syntax error/i.test(error.ckanReason ?? '')) {
     // Most of these are unquoted column names: PostgreSQL lowercases `Comune` to `comune`
@@ -239,7 +291,9 @@ export function formatCkanError(error: unknown, _toolName: string): string {
   } else if (status === 409 && action === 'datastore_search' && /full text search is not supported/i.test(error.ckanReason ?? '')) {
     // ckanext-canada (open.canada.ca) refuses a plain-string q on tables over its row limit;
     // a column-scoped q is not affected.
-    hint = '→ This portal refuses full-text search over the whole table on large tables. Search one column instead: `q: {"column":"word"}` (column names from `limit: 0`). Otherwise use `filters` for exact matches, or `ckan_datastore_search_sql` with `WHERE "column" ILIKE \'%word%\'`.';
+    // The SQL action is optional in CKAN and off by default; this answer doesn't say whether
+    // the portal has it (open.canada.ca doesn't), so SQL is offered only as a maybe.
+    hint = '→ This portal refuses full-text search over the whole table on large tables. Search one column with `q: {"column":"word"}`. Use `limit: 0` to find column names, or `filters` for exact matches. If the portal exposes `ckan_datastore_search_sql`, you can also use `WHERE "column" ILIKE \'%word%\'`.';
   } else if (status === 409 || status === 422) {
     hint = '→ Portal rejected the request — parameters may conflict; simplify filters and retry.';
   } else if (status === 503 || status === 502 || status === 504) {
@@ -414,6 +468,14 @@ export async function makeCkanRequest<T>(
   try {
     stderr(`[ckan] success=false action=${action}: ${JSON.stringify(decodedData).slice(0, 500)}\n`);
   } catch { /* ignore logging failures */ }
+  const notCkan = describeNonCkanBody(decodedData);
+  if (notCkan) {
+    throw new CkanNotApiError(
+      `The address answered with ${notCkan}, not a CKAN API response, for action "${action}".`,
+      action,
+      serverUrl
+    );
+  }
   throw new CkanApiError(
     `CKAN API returned success=false for action "${action}".`,
     undefined,

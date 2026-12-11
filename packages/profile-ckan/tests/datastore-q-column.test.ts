@@ -60,7 +60,7 @@ describe("ckan_datastore_search q (issue #574)", () => {
     expect(new URL(fetchedUrl(fetch)).searchParams.has("q")).toBe(false);
   });
 
-  it("on the full-text row limit, suggests column-scoped q first, then filters or SQL ILIKE", async () => {
+  it("on the full-text row limit, suggests column-scoped q first, then filters, and SQL ILIKE only if the portal has it", async () => {
     fetch = mockFetch(async () => jsonResponse(FTS_LIMIT, { status: 409 }));
     const { text, isError } = await search({ q: "loan" });
     expect(isError).toBe(true);
@@ -72,5 +72,9 @@ describe("ckan_datastore_search q (issue #574)", () => {
     expect(col).toBeGreaterThan(-1);
     expect(filters).toBeGreaterThan(col);
     expect(ilike).toBeGreaterThan(col);
+    // SQL is optional in CKAN (open.canada.ca answers "Action name not known"): offered only conditionally (#614)
+    expect(text).toContain("`limit: 0`");
+    expect(text).toContain("If the portal exposes `ckan_datastore_search_sql`");
+    expect(text.indexOf("If the portal exposes")).toBeGreaterThan(filters);
   });
 });
