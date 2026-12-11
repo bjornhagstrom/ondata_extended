@@ -1630,7 +1630,7 @@ report. Revisit only if a portal is seen sending gzip without the header.
 - **Smoke**: `tests/smoke/adapters.json` lists EuroVoc in Swedish, 11 cases. Tried live 2026-12-07, 11/11, also after
   the review fixes. The recordings were made with the first version's queries (their `.meta.json` names them); the
   stub serves them by the kind of query, and the answers' shape is the same.
-- **Not done**: SKOS-XL labels; a text index per endpoint (`bif:contains`, `text:query`) for faster search; a SPARQL
+- **Not done**: SKOS-XL labels (a concept's own: done, 2026-12-11); a text index per endpoint (`bif:contains`, `text:query`) for faster search; a SPARQL
   vocabulary by address alone (an endpoint does not name its scheme); a note when a concept's or the top list's rows
   reach their limit (10 000), which no EuroVoc answer comes near.
 - **Reviewed**: mcp-reviewer, 2026-12-07: no blocker. Fixed: a user id with `$'` or `$&` was expanded by `replaceAll`
@@ -1821,8 +1821,45 @@ concept in its dump; EuroVoc's SKOS-XL dump states each label twice, also as a p
   MB with `--lang en,sv`; the profile's `parseSnapshot` holds 166 MB and 54 MB for them, so AGROVOC in every language
   does not fit a Worker's 128 MB.
 - **Not done**: notes stated as resources (AGROVOC's 26,810 definitions are `skos:definition` to a resource with
-  `rdf:value`), so AGROVOC's snapshot has no definitions; the SPARQL adapter still reads plain labels only (EuroVoc's
-  endpoint has them); publishing either file (a decision per source).
+  `rdf:value`), so AGROVOC's snapshot has no definitions; the SPARQL adapter still read plain labels only (EuroVoc's
+  endpoint has them; done for a concept's own labels, entry below); publishing either file (a decision per source).
 - **Tests**: converter.test.ts (46): samples written for the tests, shaped like EuroVoc's RDF/XML and AGROVOC's
   N-Triples (example.org URIs, not recorded data), a Turtle sample with blank label resources, and `--max-mb` on the
   command line.
+
+## 2026-12-11: The SPARQL adapter reads a concept's SKOS-XL labels
+
+The snapshot converter reads SKOS-XL labels (entry above); the SPARQL adapter read plain SKOS labels only. Both
+endpoints we use state every label both ways, so the adapter found every concept, but it also showed the labels
+EuroVoc and AGROVOC have ended, which they mark only on the SKOS-XL label resource (`owl:deprecated`, as `1` at
+EuroVoc and `true` at AGROVOC): EuroVoc's endpoint has 206 deprecated label resources, 125 of them repeated as plain
+alternative labels; AGROVOC's 363.
+
+- **Decision**: `vocab_get_concept` (and the random concept) reads the concept's SKOS-XL labels in the same query, with
+  their deprecation, and keeps the converter's rule: a deprecated label resource is left out, and so is a plain label
+  of the same property, language and text, unless a current label resource states it too; a label stated only in
+  SKOS-XL is added. A concept whose preferred labels are all deprecated (EuroVoc's `5757`, the EMCDDA, renamed) is an
+  ended concept, which this adapter shows like any other: its labels are then given as stated, ended ones too, rather
+  than none (the converter leaves such a concept out, as it has no preferred label left).
+- **Search, suggestions and linked concepts' names stay on plain labels**, for speed. Measured live on 2026-12-11 (two
+  runs each, the adapter's search query with the labels read through `skosxl:literalForm` and deprecated ones
+  filtered): AGROVOC 10 and 12 s plain against 24 and 19 s through SKOS-XL, EuroVoc 3.3 and 3.0 s against 7.6 and
+  3.9 s. The concept query with SKOS-XL took the same time as without (0.25 against 0.29 to 0.32 s at EuroVoc, about
+  0.09 s at AGROVOC). So a search can still match an ended label and name it as the matched label; the concept it
+  leads to is current. An endpoint with SKOS-XL labels only would find no concept in search; none is known, and a
+  setting for it is not added until one is.
+- **AGROVOC over SPARQL works without code**: FAO's endpoint (`https://agrovoc.fao.org/sparql`) states plain labels
+  too, so AGROVOC needs no snapshot to be read in full by a Worker. Its search is slow: 9 to 12 s through the adapter
+  (the core's timeout is 30 s), where AGROVOC's own Skosmos answers the same search in 0.05 to 0.2 s. A vocabulary
+  with its own search service is better read through it; SPARQL is for those without one.
+- **Before/after** (rule 8): only `vocab_get_concept` and `vocab_random_concept` change, and only for concepts with a
+  deprecated label: EuroVoc's `5860` (Czechia) no longer shows the German alternative label "die Tschechische
+  Republik"; `5757` and `5430` (NAFTA) show the same labels as before. The recordings are unchanged (they have no
+  SKOS-XL rows, so the answers from them are the same).
+- **Smoke**: `tests/smoke/adapters.json` adds AGROVOC over SPARQL (5 cases: scheme, search, concept, broader, top).
+  Run live on 2026-12-11: 60/60.
+- **Not done**: SKOS-XL in search and suggestions (for an endpoint with SKOS-XL labels only); notes stated as resources
+  (AGROVOC's definitions, `rdf:value`), so AGROVOC's concepts have no definitions over SPARQL either.
+- **Tests**: sparql.test.ts (29): ended labels left out with their plain twins (`1` and `true`), kept when a current
+  label resource states them, kept for another property or language, a label only in SKOS-XL added, `false` not ended,
+  a concept with only SKOS-XL labels, a concept whose preferred labels are all ended shown as stated.

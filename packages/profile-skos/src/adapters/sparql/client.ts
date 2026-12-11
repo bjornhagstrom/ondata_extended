@@ -102,7 +102,10 @@ export const literal = (text: string): string => sparqlStringLiteral(text);
 /** A language tag as a literal, only when it looks like one (letters, digits, hyphens). */
 export const langLiteral = (lang: string): string | null => (/^[A-Za-z]{1,8}(-[A-Za-z0-9]{1,8})*$/.test(lang) ? `"${lang.toLowerCase()}"` : null);
 
-export const PREFIXES = "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\nPREFIX dct: <http://purl.org/dc/terms/>\n";
+export const PREFIXES =
+  "PREFIX skos: <http://www.w3.org/2004/02/skos/core#>\nPREFIX dct: <http://purl.org/dc/terms/>\n" +
+  "PREFIX skosxl: <http://www.w3.org/2008/05/skos-xl#>\nPREFIX owl: <http://www.w3.org/2002/07/owl#>\n";
 
 export const SKOS = "http://www.w3.org/2004/02/skos/core#";
+export const SKOSXL = "http://www.w3.org/2008/05/skos-xl#";
 export const DCT = "http://purl.org/dc/terms/";
