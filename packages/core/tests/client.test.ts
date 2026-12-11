@@ -278,6 +278,15 @@ describe("HttpClient against a live server", () => {
       expect(res.text!.length).toBe(2 * 1024 * 1024);
     });
 
+    // The cap counts decoded bytes: between the engine's wire cap and its decompressed cap it still
+    // bounds the unpacking of an undeclared gzip body.
+    it("holds a cap above the wire cap but below the decompressed cap for an undeclared gzip body", async () => {
+      const client = new HttpClient(settings({ maxResponseBytes: 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024 }));
+      await expect(client.request(`${base}/gzip-undeclared-bomb`, {}, { ...PRIVATE, maxResponseBytes: 1.5 * 1024 * 1024 })).rejects.toBeInstanceOf(ResponseTooLargeError);
+      const res = await client.request(`${base}/gzip-undeclared-bomb`, {}, PRIVATE);
+      expect(res.text!.length).toBe(2 * 1024 * 1024);
+    });
+
     it("does not serve an answer cached under a larger cap", async () => {
       const client = new HttpClient(settings({ ...ROOMY, cache: new MemoryLruCache(10) }));
       const cache = { ttlSeconds: 60 };

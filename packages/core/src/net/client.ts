@@ -294,14 +294,16 @@ function withoutCredentials(init: RequestInit): RequestInit {
 }
 
 /**
- * The caller's own body cap (`maxResponseBytes`), as a whole number of bytes, when it is lower than the engine's;
- * otherwise undefined. A value below one byte, or not a finite number, is ignored rather than read as a cap.
+ * The caller's own body cap (`maxResponseBytes`), as a whole number of bytes, when it is lower than one of the
+ * engine's two caps (the wire cap and the decompressed cap) and so can change an answer; otherwise undefined. It
+ * counts decoded bytes, so it is held against each engine cap where that cap applies, never only the wire cap. A
+ * value below one byte, or not a finite number, is ignored rather than read as a cap.
  */
-function ownBodyCap(s: { maxResponseBytes: number }, opts: FetchOptions): number | undefined {
+function ownBodyCap(s: { maxResponseBytes: number; maxDecompressedBytes: number }, opts: FetchOptions): number | undefined {
   const own = opts.maxResponseBytes;
   if (typeof own !== "number" || !Number.isFinite(own) || own < 1) return undefined;
   const whole = Math.floor(own);
-  return whole < s.maxResponseBytes ? whole : undefined;
+  return whole < Math.max(s.maxResponseBytes, s.maxDecompressedBytes) ? whole : undefined;
 }
 
 /**
@@ -501,7 +503,7 @@ export class HttpClient {
 
       const declared = Number(response.headers.get("content-length"));
       const own = ownBodyCap(s, opts);
-      const cap = own ?? s.maxResponseBytes;
+      const cap = Math.min(own ?? Infinity, s.maxResponseBytes);
       if (Number.isFinite(declared) && declared > cap) {
         await response.body?.cancel().catch(() => undefined);
         throw new ResponseTooLargeError(declared, url);
@@ -517,7 +519,7 @@ export class HttpClient {
         if (controller.signal.aborted) throw timeoutError();
         throw new TransportError(`Network error: ${error instanceof Error ? error.message : String(error)}`, url);
       }
-      if (isUndeclaredGzip(bytes, responseHeaders)) bytes = await gunzipBounded(bytes, own !== undefined ? Math.min(own, s.maxDecompressedBytes) : s.maxDecompressedBytes, url);
+      if (isUndeclaredGzip(bytes, responseHeaders)) bytes = await gunzipBounded(bytes, Math.min(own ?? Infinity, s.maxDecompressedBytes), url);
       return {
         url: finalUrl,
         status: response.status,
