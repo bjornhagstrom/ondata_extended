@@ -2,7 +2,8 @@
  * Portal Discovery tool — finds CKAN portals via datashades.info registry
  *
  * Ported from ondata/ckan-mcp-server src/tools/portal-discovery.ts at 09e8cdc (MIT, see NOTICE.md),
- * with ondata 9e52cfa (#598, null registry fields, D15), 81fad15 (#600, response_format, D16), 55e6f57 (#616,
+ * with ondata 9e52cfa (#598, null registry fields, D15), 81fad15 (#600, response_format, D16), 856e8ce (#611, the
+ * last good list when datashades.info fails, D19), 55e6f57 (#616,
  * links and cells kept on their line) and 7c327d3 (#633, the standard status phrase) (D18).
  */
 
@@ -33,6 +34,16 @@ interface DatashadesPortal {
 // portals weigh ~129 KB, under the default per-entry cap.
 const REGISTRY_CACHE_KEY = "datashades-portal-list-v1";
 const REGISTRY_TTL_SECONDS = 6 * 3600;
+const REGISTRY_LAST_GOOD_KEY = "datashades-portal-list-last-good-v1";
+const REGISTRY_LAST_GOOD_TTL_SECONDS = 7 * 24 * 3600;
+
+interface LastGoodPortals {
+  fetchedAt: string;
+  portals: DatashadesPortal[];
+}
+
+/** One registry download at a time in the process, as in ondata (856e8ce, #611). */
+let inflightFetch: Promise<DatashadesPortal[]> | null = null;
 
 function slimPortal(p: DatashadesPortal): DatashadesPortal {
   return {
@@ -47,15 +58,8 @@ function slimPortal(p: DatashadesPortal): DatashadesPortal {
   };
 }
 
-// ondata: safeFetch with its honest identity, a 15 s timeout and https-only redirects; the
-// slim list cached under a fixed key (here the profile's namespace in the engine cache)
-async function fetchPortals(ctx: EngineContext): Promise<DatashadesPortal[]> {
-  const cacheKey = ctx.cache.enabled ? await ctx.cache.key([REGISTRY_CACHE_KEY]) : "";
-  if (ctx.cache.enabled) {
-    const cached = await ctx.cache.get(cacheKey);
-    if (Array.isArray(cached)) return cached as DatashadesPortal[];
-  }
-
+// ondata: safeFetch with its honest identity, a 15 s timeout and https-only redirects
+async function refreshPortals(ctx: EngineContext): Promise<DatashadesPortal[]> {
   const resp = await fetchAsResponse(ctx, DATASHADES_URL, {}, {
     timeoutMs: 15000,
     userAgent: "honest",
@@ -67,11 +71,57 @@ async function fetchPortals(ctx: EngineContext): Promise<DatashadesPortal[]> {
     throw new Error(`datashades.info returned ${resp.status} ${httpStatusPhrase(resp.status)}`);
   }
   const data = await resp.json() as { portals: DatashadesPortal[] };
-  const portals = data.portals.filter(p => p.status === "active" && p.Href).map(slimPortal);
-
-  // the engine cache skips entries over the configured maximum, as ondata did
-  if (ctx.cache.enabled) await ctx.cache.set(cacheKey, portals, REGISTRY_TTL_SECONDS);
+  // A 200 without a usable list (maintenance page, partial body) must not overwrite
+  // the last good copy: throw so the caller falls back to it.
+  if (!Array.isArray(data?.portals)) {
+    throw new Error("datashades.info returned no portal list");
+  }
+  const portals = data.portals.filter(p => p && p.status === "active" && p.Href).map(slimPortal);
+  if (portals.length === 0) {
+    throw new Error("datashades.info returned no active portals");
+  }
   return portals;
+}
+
+/**
+ * The slim list, cached under a fixed key (here the profile's namespace in the engine cache), and a last good copy
+ * kept a week, served with its date when datashades.info fails (ondata 856e8ce, #611). ondata wrote both entries in
+ * the download itself; here each caller writes them to its own engine's cache after the shared download, since the
+ * cache belongs to the engine. The engine cache skips entries over the configured maximum, as ondata did.
+ */
+async function fetchPortals(ctx: EngineContext): Promise<{ portals: DatashadesPortal[]; staleFrom?: string }> {
+  const cacheKey = ctx.cache.enabled ? await ctx.cache.key([REGISTRY_CACHE_KEY]) : "";
+  const lastGoodKey = ctx.cache.enabled ? await ctx.cache.key([REGISTRY_LAST_GOOD_KEY]) : "";
+  if (ctx.cache.enabled) {
+    const cached = await ctx.cache.get(cacheKey);
+    if (Array.isArray(cached)) return { portals: cached as DatashadesPortal[] };
+  }
+
+  if (!inflightFetch) {
+    inflightFetch = refreshPortals(ctx).finally(() => {
+      inflightFetch = null;
+    });
+  }
+
+  try {
+    const portals = await inflightFetch;
+    if (ctx.cache.enabled) {
+      const lastGood: LastGoodPortals = { fetchedAt: new Date(Date.now()).toISOString().slice(0, 10), portals };
+      await Promise.all([
+        ctx.cache.set(cacheKey, portals, REGISTRY_TTL_SECONDS),
+        ctx.cache.set(lastGoodKey, lastGood, REGISTRY_LAST_GOOD_TTL_SECONDS)
+      ]);
+    }
+    return { portals };
+  } catch (error) {
+    if (ctx.cache.enabled) {
+      const lastGood = await ctx.cache.get(lastGoodKey) as LastGoodPortals | undefined;
+      if (lastGood && Array.isArray(lastGood.portals) && typeof lastGood.fetchedAt === "string") {
+        return { portals: lastGood.portals, staleFrom: lastGood.fetchedAt };
+      }
+    }
+    throw error;
+  }
 }
 
 function deduplicateByHostname(portals: DatashadesPortal[]): DatashadesPortal[] {
@@ -114,16 +164,21 @@ function filterPortals(
 }
 
 // `limit` unused, as in ondata (its code was never typechecked: see docs/DECISIONS.md, backlog)
-function formatMarkdown(portals: DatashadesPortal[], total: number, _limit: number): string {
-  if (portals.length === 0) return "No CKAN portals found matching the given filters.";
+function formatMarkdown(portals: DatashadesPortal[], total: number, _limit: number, staleFrom?: string): string {
+  const staleSuffix = staleFrom ? `\n\n(portal list from ${staleFrom}, datashades.info did not answer)` : "";
+  if (portals.length === 0) return `No CKAN portals found matching the given filters.${staleSuffix}`;
 
   const rows = portals.map(p =>
-    `| ${markdownLink(p.SiteInfo.site_title || p.Href, p.Href)} | ${sanitizeInline(p.Coordinates.country_name)} | ${sanitizeInline(p.Version)} | ${p.DatasetsNumber.toLocaleString()} | ${sanitizeInline(p.SiteInfo.locale_default ?? "")} | ${(p.Plugins || []).includes("datastore") ? "✅" : "❌"} |`
+    `| ${markdownLink(p.SiteInfo.site_title || p.Href, p.Href)} | ${sanitizeInline(p.Coordinates.country_name)} | ${sanitizeInline(p.Version)} | ${(p.DatasetsNumber ?? 0).toLocaleString()} | ${sanitizeInline(p.SiteInfo.locale_default ?? "")} | ${(p.Plugins || []).includes("datastore") ? "✅" : "❌"} |`
   ).join("\n");
+
+  const sourceLine = staleFrom
+    ? `**Source**: [datashades.info](https://datashades.info/portals) — portal list from ${staleFrom}, datashades.info did not answer (${total} active portals)`
+    : `**Source**: [datashades.info](https://datashades.info/portals) — live registry of ${total} active portals`;
 
   return `# CKAN Portals
 
-**Source**: [datashades.info](https://datashades.info/portals) — live registry of ${total} active portals
+${sourceLine}
 **Showing**: ${portals.length} of ${total} (filtered, sorted by dataset count)
 
 | Portal | Country | CKAN | Datasets | Locale | DataStore |
@@ -177,7 +232,7 @@ Typical workflow: ckan_find_portals (discover portal URL) → ckan_status_show (
   },
   async handler(params, ctx) {
     try {
-      const all = await fetchPortals(ctx);
+      const { portals: all, staleFrom } = await fetchPortals(ctx);
       const active = all.filter(p => p.status === "active");
       const results = filterPortals(all, {
         country: params.country,
@@ -198,18 +253,23 @@ Typical workflow: ckan_find_portals (discover portal URL) → ckan_status_show (
         has_datastore: (p.Plugins || []).includes("datastore")
       }));
 
-      if (params.response_format === ResponseFormat.JSON) {
-        return ctx.output.json({ portals });
+      const payload: { portals: typeof portals; note?: string } = { portals };
+      if (staleFrom) {
+        payload.note = `portal list from ${staleFrom}, datashades.info did not answer`;
       }
 
-      const markdown = formatMarkdown(results, active.length, params.limit);
+      if (params.response_format === ResponseFormat.JSON) {
+        return ctx.output.json(payload);
+      }
+
+      const markdown = formatMarkdown(results, active.length, params.limit, staleFrom);
 
       // Text channel is Markdown, so cap the structured payload on its own. The 50-result
       // limit bounds the number of entries, not their size: titles and URLs come from
       // datashades.info and have no length bound (#39).
       return {
         content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }],
-        structuredContent: cappedStructured({ portals }, ctx.limits.characterLimit, SHRINKABLE_KEYS) as Record<string, unknown>
+        structuredContent: cappedStructured(payload, ctx.limits.characterLimit, SHRINKABLE_KEYS) as Record<string, unknown>
       };
     } catch (error) {
       return {
