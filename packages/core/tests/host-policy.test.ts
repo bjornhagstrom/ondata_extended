@@ -285,13 +285,35 @@ describe("table output", () => {
   });
 
   it("a cut that ends right after the opening fence still closes it within the limit", () => {
-    for (let limit = 60; limit <= 90; limit++) {
+    // From limit 50 the shorter cut can end before the opening fence, where nothing is left to close.
+    for (let limit = 50; limit <= 90; limit++) {
       const out = truncateTextKeeping("abc\n```text\n" + "w".repeat(300), "[S]", limit);
       expect(out.length).toBeLessThanOrEqual(limit);
       const head = out.slice(0, out.indexOf("\n\n... [Response"));
       const fences = (head.match(/^```/gm) ?? []).length;
       expect(fences % 2).toBe(0);
     }
+  });
+
+  it("follows CommonMark's fence rules: what closes a block, and what opens one", () => {
+    const head = (out: string) => out.slice(0, out.indexOf("\n\n... [Response"));
+    const body = "w".repeat(400);
+    // Inside an open block, a fence of the other character, a shorter run, a run with an info string or one indented
+    // four spaces does not close it, so the cut still closes the block with its own fence.
+    for (const inside of ["~~~~~", "```", "```` x", "    ````"]) {
+      const out = truncateTextKeeping(`a\n\`\`\`\`\n${inside}\n${body}`, "[S]", 150);
+      expect(head(out).endsWith("\n````"), inside).toBe(true);
+      expect(out.length).toBeLessThanOrEqual(150);
+    }
+    // A closing fence indented up to three spaces, or longer than the opener, closes it: nothing is added.
+    for (const closer of ["   ```", "`````"]) {
+      const out = truncateTextKeeping(`a\n\`\`\`\nb\n${closer}\n${body}`, "[S]", 150);
+      expect(head(out).endsWith("w"), closer).toBe(true);
+    }
+    // A backtick run with a backtick in the rest of its line opens nothing, so nothing is added after it.
+    const notFence = truncateTextKeeping("x\n```a`b\n" + body, "[S]", 200);
+    expect(head(notFence).endsWith("w")).toBe(true);
+    expect(truncateTextKeeping("x\n~~~a`b\n" + body, "[S]", 200)).toContain("\n~~~\n\n... [Response");
   });
 });
 

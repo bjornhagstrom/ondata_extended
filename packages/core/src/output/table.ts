@@ -74,7 +74,8 @@ export function formatTable(rows: Row[], opts: TableOptions, limit: number): For
 
 /**
  * The fence of a Markdown code block left open at the end of `text` (```` ``` ```` or `~~~`, at least three, as
- * opened), or null when every block is closed. A closing fence is the opening character repeated at least as often.
+ * opened), or null when every block is closed. A closing fence is the opening character repeated at least as often,
+ * alone on its line; a backtick run whose line has another backtick after it opens nothing (CommonMark).
  */
 function openFence(text: string): string | null {
   let open: string | null = null;
@@ -82,7 +83,10 @@ function openFence(text: string): string | null {
     const m = line.match(/^ {0,3}(`{3,}|~{3,})/);
     if (!m) continue;
     const fence = m[1];
-    if (open === null) open = fence;
+    if (open === null) {
+      if (fence[0] === "`" && line.slice(line.indexOf(fence) + fence.length).includes("`")) continue;
+      open = fence;
+    }
     else if (fence[0] === open[0] && fence.length >= open.length && line.trim() === fence) open = null;
   }
   return open;

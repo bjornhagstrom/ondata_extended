@@ -2007,8 +2007,13 @@ the baselines in `scripts/upstream-watch.json` move.
 
 ## 2026-12-13: a text cut with a trailer closes the code block it cuts
 
-`truncateTextKeeping` (the core's text answer with a trailer kept after the cut, used for the ecosystem tools' source
-line) could cut inside a fenced code block, such as an untrusted note from `wrapUntrusted`. The block then stayed
+`truncateTextKeeping` (the core's text answer with a trailer kept after the cut, used for the source line of the
+`vocab_*` tools and the ecosystem tools) could cut inside a fenced code block, such as an untrusted note from `wrapUntrusted`. The block then stayed
 open, and the truncation marker and the trailer were rendered as part of it, so a client could miss the source line
 (found in review, 2026-12-11). The cut now closes an open block with its own fence before the marker, within the
-limit. `truncateText`, the cut without a trailer, is ondata's and unchanged, so CKAN answers stay as ondata's.
+limit. It follows CommonMark's fence rules: up to three spaces of indentation, a closing fence of the same character,
+at least as long and alone on its line, and no backtick in the rest of a backtick opener's line. A tool's answer changes
+only when it is cut (over the character limit, 50,000 by default) inside a block: the `vocab_*` tools' notes, which
+`wrapUntrusted` fences (`vocab_get_concept`, `vocab_random_concept`), are the likeliest place; the Markdown then has a
+closing fence before the marker, and nothing else changes. `truncateText`, the cut without a trailer, is ondata's and
+unchanged, so CKAN answers stay as ondata's.
