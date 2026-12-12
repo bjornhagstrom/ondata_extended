@@ -1925,8 +1925,8 @@ commits from 2026-11-21 to 2026-12-10, ported with their tests (deviation D19, `
 28 ondata tests ported, and the expectations ondata changed in three tests (`0dc8ce9`, `f6df426`, `dbe5bc2`) changed here too. One test is sharpened: the
 concurrent registry calls of #611, which passed here without the shared download.
 
-Still to do from this range, each its own round: `CKAN_AUDIT_LOG` (#606, done in the entry below), the Worker's
-fair-use instructions (#607) and per-IP rate limit (#609), and from italianparliament-mcp `destructiveHint=false` (#130) and `rss_url` (#121).
+Still to do from this range, each its own round: `CKAN_AUDIT_LOG` (#606) and the Worker's
+fair-use instructions (#607), both done in the entries below, the per-IP rate limit (#609), and from italianparliament-mcp `destructiveHint=false` (#130) and `rss_url` (#121).
 The watch baseline stays at `c3d7dc0` until they are done or dismissed.
 
 ## 2026-12-12: ondata's `CKAN_AUDIT_LOG` ported
@@ -1942,3 +1942,12 @@ so the value is read on every call as in ondata. The audit line is written only 
 (`process.versions.node`), as in ondata, and both lines follow the setting wherever they are written; on the Worker
 it comes from its bindings (none set, so `full`). Whether the Worker's runtime writes them is not checked here.
 12 ondata tests ported.
+
+## 2026-12-12: ondata's fair-use instructions on the hosted Worker ported
+
+ondata `7884ccc` (#607): the public Worker sends a fair-use text as MCP server instructions at initialize; stdio and
+Node HTTP send none (deviation D21, `docs/test-parity.md`). The text is ondata's, byte for byte, in `host-ckan`
+(deployment text belongs to the host, not the profile). As with the Worker's service headers and demo notice, ondata's
+text is the default and a deployment can set its own, here with `CKAN_HOSTED_INSTRUCTIONS`. Our test Worker sets its
+own (`packages/host-ckan/wrangler.toml`), as it does for its headers and demo notice: ondata's text calls itself the
+free public hosted instance of CKAN MCP Server, which a test instance of this project is not.

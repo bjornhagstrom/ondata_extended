@@ -43,14 +43,15 @@ describe("service notices (deployment settings, ondata's texts by default)", () 
     expect(res.headers.get("X-Recommendation")).toBe("https://github.com/ondata/ckan-mcp-server#installation");
   });
 
-  it("the test deployment's wrangler.toml sets all three, and not to ondata's texts", async () => {
+  it("the test deployment's wrangler.toml sets its own notices, and not to ondata's texts", async () => {
     const { readFileSync } = await import("node:fs");
     const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
-    for (const name of ["CKAN_SERVICE_NOTICE", "CKAN_SERVICE_RECOMMENDATION", "CKAN_DEMO_NOTICE"]) {
+    for (const name of ["CKAN_SERVICE_NOTICE", "CKAN_SERVICE_RECOMMENDATION", "CKAN_DEMO_NOTICE", "CKAN_HOSTED_INSTRUCTIONS"]) {
       expect(toml).toMatch(new RegExp(`^${name} = "`, "m"));
     }
     expect(toml).toContain("not ondata's service");
     expect(toml).not.toContain("Demo instance");
+    expect(toml).not.toContain("free public hosted instance");
     expect(toml).toMatch(/^send_metrics = false$/m);
   });
 });

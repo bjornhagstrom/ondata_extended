@@ -6,11 +6,12 @@
  * taken from the registered profile (ondata wrote them by hand; they are equal: 20, 7, 6). The
  * version is ours (docs/DECISIONS.md). The service notices (headers, and the Markdown footer the
  * profile adds on Workers) are the deployment's: ondata's texts unless `CKAN_SERVICE_NOTICE`,
- * `CKAN_SERVICE_RECOMMENDATION` and `CKAN_DEMO_NOTICE` are set.
+ * `CKAN_SERVICE_RECOMMENDATION` and `CKAN_DEMO_NOTICE` are set. The fair-use instructions sent at
+ * initialize are ondata's of 7884ccc (#607, D21) unless `CKAN_HOSTED_INSTRUCTIONS` is set.
  */
 
 import { createWorkerHandler, type AnalyticsEngineDataset, type ConfigSource, type Engine } from "@ondata-extended/core";
-import { buildServer, createCkanEngine, profile, SERVER_VERSION } from "./server.js";
+import { buildServer, createCkanEngine, HOSTED_ENDPOINT_INSTRUCTIONS, profile, SERVER_VERSION } from "./server.js";
 import { landingPage } from "./landing.js";
 
 type Env = ConfigSource & { ANALYTICS?: AnalyticsEngineDataset };
@@ -46,7 +47,10 @@ export function ckanLogEntry(tool: string, a: Record<string, unknown>): Record<s
 let engine: Engine | undefined;
 
 export default createWorkerHandler<Env>({
-  buildServer: (env) => buildServer((engine ??= createCkanEngine(env))),
+  buildServer: (env) => buildServer((engine ??= createCkanEngine(env)), {
+    // An empty, blank or non-string value is not a text: the default is sent.
+    instructions: (typeof env.CKAN_HOSTED_INSTRUCTIONS === "string" && env.CKAN_HOSTED_INSTRUCTIONS.trim()) || HOSTED_ENDPOINT_INSTRUCTIONS
+  }),
   health: () => ({
     status: "ok",
     version: SERVER_VERSION,
