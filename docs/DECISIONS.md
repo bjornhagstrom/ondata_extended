@@ -1927,7 +1927,8 @@ concurrent registry calls of #611, which passed here without the shared download
 
 From this range, `CKAN_AUDIT_LOG` (#606), the Worker's fair-use instructions (#607) and its per-IP rate limit (#609)
 were each ported in their own round (entries below). From italianparliament-mcp, `destructiveHint=false`
-(#130) is ported (entry below); still to do: `rss_url` (#121).
+(#130) and the `bill-progress` half of `rss_url` (#121) are ported (entries below); the `documents` half waits for that
+tool's round.
 The watch baseline stays at `c3d7dc0` until they are done or dismissed.
 
 ## 2026-12-12: ondata's `CKAN_AUDIT_LOG` ported
@@ -1973,3 +1974,13 @@ The original's `fd77cba` (#130, v0.39.1) declares `destructiveHint: false` on ev
 requires all three hints even where MCP would imply them. Ported ahead of the port's baseline `fd46810` as deviation
 P14 (`docs/parliament-port.md`): the six ported tools carry it, and both parity checks of `tools/list` allow exactly
 that field.
+
+## 2026-12-12: italianparliament-mcp's Camera feed (`rss_url`) ported
+
+The original's `a8384ff` (#121, #122, v0.39.0) gives a Camera act's `bill-progress` rows the Senato RSS feed of its
+C.<n> phase, found with one short Senato query (10 s, one attempt), empty when the lookup fails. Ported ahead of the
+port's baseline `fd46810` as deviation P15 (`docs/parliament-port.md`), with the original's lookup tests and one test
+of our own that the rows carry the feed. The parity recordings were made at `fd46810`, before the lookup existed, so
+a `bill-progress` call on our side may send at most that one unrecorded request, to dati.senato.it only; the lookup then fails and the observation must equal
+the original's. Re-recording at a newer commit would replace this exception when the port's baseline moves. The
+`documents` half of #121 waits for that tool's round.

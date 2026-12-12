@@ -1,5 +1,6 @@
 /**
- * The Italian Parliament profile: behaves like ondata's italianparliament-mcp at fd46810 (MIT,
+ * The Italian Parliament profile: behaves like ondata's italianparliament-mcp at fd46810, with the
+ * later fixes listed as deviations in docs/parliament-port.md (MIT,
  * Andrea Borruso; tool names without a prefix, arguments, Italian texts, queries, output), checked
  * case by case by the black-box parity test (tests/parity, docs/parliament-port.md). Ported in
  * rounds: round 1 has `legislatures`, `deputies`, `search` and `sparql`, round 2 `bill-progress`,

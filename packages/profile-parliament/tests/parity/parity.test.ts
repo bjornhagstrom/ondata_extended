@@ -5,7 +5,8 @@
  *     is deterministic (a failure here is a harness problem, not a port problem);
  *  2. our profile, replayed from the same exchanges, must produce the same observation.
  * An observation is the text, the error flag and `structuredContent`. Both sides must send exactly
- * the recorded requests (same URL, same number of times, same User-Agent and Accept). `Date` is
+ * the recorded requests (same URL, same number of times, same User-Agent and Accept), except that our
+ * `bill-progress` may also send the one Camera feed lookup the recordings predate (P15). `Date` is
  * frozen at the recording time. Also: tools/list entries of the ported tools equal the original's.
  *
  * Runs when PARLIAMENT_REPO (or the default path in original.ts) holds the original at fd46810
@@ -18,7 +19,7 @@ import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import type { ParityCase } from "./cases.js";
 import { PARLIAMENT_COMMIT, originalAvailable, originalClient, type McpCaller, type Observed } from "./original.js";
-import { replayingFetch, unusedExchanges, type RecordedExchange } from "./replay.js";
+import { replayingFetch, unusedExchanges, withoutCameraRssLookup, type RecordedExchange } from "./replay.js";
 import { ourClient } from "./ours.js";
 
 const DIR = join(import.meta.dirname, "recorded");
@@ -145,7 +146,8 @@ describe.runIf(originalAvailable() && recordings.length > 0)("parity with ondata
         vi.resetModules();
         const ours = await ourClient();
         const { output, misses } = await replay(rec, ours);
-        expect(misses).toEqual([]);
+        // P15: our side may also send the Camera feed lookup, which the recording does not hold; the rest is equal.
+        expect(withoutCameraRssLookup(misses, rec.case.name)).toEqual([]);
         const deviation = DEVIATIONS[rec.case.id];
         if (deviation) deviation.check(output, rec.output);
         else expect(output).toEqual(rec.output);
