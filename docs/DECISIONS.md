@@ -2028,6 +2028,11 @@ unchanged, so CKAN answers stay as ondata's.
   is built, as SKOS-XL labels are, since the resource may come before or after the concept. A resource named by two
   concepts gives its text to both. One without `rdf:value` text is left out and counted; nothing else of a note
   resource is kept (its source or date). The meta file counts `noteResources` and `noteResourcesDropped`.
+- **Before/after** (rule 8): a file with literal notes only gives the same lines as before (the tests' samples,
+  unchanged apart from the new counts); a file with note resources gains those notes and nothing else changes. Not
+  checked on the real EuroVoc, YSO or UNESCO files (not kept). The converter's version string is unchanged: a run
+  against an unchanged source (304) keeps the old snapshot until `--force`, as in the two entries above, so AGROVOC's
+  definitions need a run with `--force`.
 - **Not done**: the SPARQL adapter still reads literal notes only, so AGROVOC's concepts have no definitions over
   SPARQL; AGROVOC's full file was not converted again for this change.
 - **Tests**: converter.test.ts (47): the AGROVOC-shaped sample's definition now read, and a Turtle sample with named and

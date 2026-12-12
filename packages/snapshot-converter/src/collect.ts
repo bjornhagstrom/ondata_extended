@@ -134,9 +134,9 @@ export class SkosCollector {
     return g;
   }
 
-  /** One triple. Only named subjects count, except a SKOS-XL label resource, which may be a blank node. */
+  /** One triple. Only named subjects count, except a SKOS-XL label resource or a note resource, which may be blank nodes. */
   add(subject: Term, predicate: Term, object: Term): void {
-    // SKOS-XL labels are matched once, by the first build; a triple added later could not be.
+    // SKOS-XL labels and note resources are matched once, by the first build; a triple added later could not be.
     if (this.xlCounts) throw new Error("The data was already built; add every triple before building");
     if (predicate.termType !== "NamedNode") return;
     const p = predicate.value;
@@ -264,8 +264,9 @@ export class SkosCollector {
   }
 
   /**
-   * Gives each subject the texts of its SKOS-XL labels, as if they were plain labels, once: then the label resources
-   * are let go, as a large vocabulary has more of them than concepts (AGROVOC: 1.27 million).
+   * Gives each subject the texts of its note resources and then of its SKOS-XL labels, as if they were plain notes and
+   * labels, once: then the resources are let go, as a large vocabulary has more of them than concepts (AGROVOC: 1.27
+   * million label resources).
    */
   private resolveXl(): { xlLabels: number; xlLabelsDropped: number; plainLabelsDropped: number; noteResources: number; noteResourcesDropped: number } {
     if (this.xlCounts) return this.xlCounts;
@@ -443,8 +444,8 @@ export class SkosCollector {
 }
 
 /**
- * A label resource's key: its URI, or `_:` and a blank node's label (unique within one parse, and a run reads one file).
- * A named node whose IRI starts with `_:` (a relative IRI left as it was) is no label resource, so the two cannot meet.
+ * A label or note resource's key: its URI, or `_:` and a blank node's label (unique within one parse, and a run reads one file).
+ * A named node whose IRI starts with `_:` (a relative IRI left as it was) is no such resource, so the two cannot meet.
  */
 function nodeKey(t: Term): string | undefined {
   if (t.termType === "NamedNode") return t.value.startsWith("_:") ? undefined : copy(t.value);
