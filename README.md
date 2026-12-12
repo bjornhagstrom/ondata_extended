@@ -15,8 +15,8 @@ A modular MCP server platform in TypeScript: a backend-agnostic **core** with pl
   20 tools, 7 resource templates and 6 prompts, checked case by case against ondata's server (`docs/test-parity.md`).
 - `packages/host-ckan`: the CKAN deployment as a drop-in for ondata's server (binary `ckan-mcp-server`, stdio or
   `TRANSPORT=http`, the same `CKAN_*` settings, including `CKAN_AUDIT_LOG=full|minimal|off` for the stderr audit
-  lines; Cloudflare Worker with ondata's `/`, `/health`, `/mcp` and its fair-use instructions, replaced by
-  `CKAN_HOSTED_INSTRUCTIONS` when set).
+  lines; Cloudflare Worker with ondata's `/`, `/health`, `/mcp`, its fair-use instructions and its limit of 200
+  requests a minute per address, whose texts `CKAN_HOSTED_INSTRUCTIONS` and `CKAN_RATE_LIMITED_MESSAGE` replace).
 - `packages/profile-parliament`: the Italian Parliament profile, behaving as ondata's italianparliament-mcp 0.38.0
   (commit `fd46810`); work in progress, 6 of its 43 tools (`deputies`, `search`, `legislatures`, `bill-progress`,
   `camera-amendments`, `sparql`), checked case by case against the original (`docs/parliament-port.md`).

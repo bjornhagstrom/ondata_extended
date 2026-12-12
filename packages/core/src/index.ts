@@ -97,6 +97,7 @@ export {
   validateServices,
   pickTelemetryFields,
   type WorkerHostOptions,
+  type RequestLimit,
   type WorkerService,
   type ServicesHostOptions,
   type AnalyticsEngineDataset
