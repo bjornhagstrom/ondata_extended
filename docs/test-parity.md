@@ -205,8 +205,8 @@ fail with the change reverted; the other six pin the default line, which did not
 `http.test.ts` fails in three tests with `CKAN_AUDIT_LOG=off` in the environment unless it unsets the variable, as in
 ondata. The default is `full`, so no recorded parity case changes.
 
-ondata's tests for D21 (2026-12-12): 2 ported, all green, no expectation changed. Two new tests: the Worker sends
-the text at initialize, and `CKAN_HOSTED_INSTRUCTIONS` replaces it; both, and the Worker parity case, fail with the
+ondata's tests for D21 (2026-12-12): 2 ported, all green, no expectation changed. Three new tests: the Worker sends
+the text at initialize, `CKAN_HOSTED_INSTRUCTIONS` replaces it, and an empty, blank or non-string value keeps it; the first two, and the Worker parity case, fail with the
 Worker change reverted. The Worker parity case `POST /mcp initialize` expects ondata's `09e8cdc` answer with exactly
 the `instructions` field added (`worker-parity.test.ts`, D21).
 
@@ -214,7 +214,7 @@ the `instructions` field added (`worker-parity.test.ts`, D21).
 
 | ondata (09e8cdc) | Here | How |
 |---|---|---|
-| `src/worker.ts` behaviour | `packages/host-ckan/tests/worker-parity.test.ts` (11) | ondata's Worker loaded from the clone and ours given the same requests (the version field checked as D13) (`/`, `/health`, `/mcp` GET/OPTIONS/initialize/broken JSON, a 404, four tool calls refused before the network): status, headers and body equal; for tool calls also the log line and the Analytics data point, duration aside |
+| `src/worker.ts` behaviour | `packages/host-ckan/tests/worker-parity.test.ts` (11) | ondata's Worker loaded from the clone and ours given the same requests (the version field checked as D13, the `instructions` field of initialize as D21) (`/`, `/health`, `/mcp` GET/OPTIONS/initialize/broken JSON, a 404, four tool calls refused before the network): status, headers and body equal; for tool calls also the log line and the Analytics data point, duration aside |
 | `tests/smoke/cases.json`, `scripts/smoke.mjs` | `packages/host-ckan/tests/smoke/cases.json`, `scripts/smoke-ckan.mjs` | cases copied unchanged; the script runs our binary. 18/18 live on 2026-11-09 ; against the deployed Worker (`SMOKE_URL=.../mcp`) 18/18 on 2026-11-10 |
 | ondata's public Worker (0.4.139) | `scripts/compare-live-ckan.mjs` | the same 21 requests (three lists, 16 tool calls over 12 tools, a resource, a prompt) to ondata's Worker and our deployed one at the same moment: 20 identical after masking the service notice; the one difference is D5 (an unresolvable host: ours `Server not found`, ondata's Worker Cloudflare's HTTP 530). 2026-11-10 |
 

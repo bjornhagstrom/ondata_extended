@@ -1925,8 +1925,8 @@ commits from 2026-11-21 to 2026-12-10, ported with their tests (deviation D19, `
 28 ondata tests ported, and the expectations ondata changed in three tests (`0dc8ce9`, `f6df426`, `dbe5bc2`) changed here too. One test is sharpened: the
 concurrent registry calls of #611, which passed here without the shared download.
 
-Still to do from this range, each its own round: `CKAN_AUDIT_LOG` (#606, done in the entry below), the Worker's
-fair-use instructions (#607) and per-IP rate limit (#609), and from italianparliament-mcp `destructiveHint=false` (#130) and `rss_url` (#121).
+Still to do from this range, each its own round: `CKAN_AUDIT_LOG` (#606) and the Worker's
+fair-use instructions (#607), both done in the entries below, the per-IP rate limit (#609), and from italianparliament-mcp `destructiveHint=false` (#130) and `rss_url` (#121).
 The watch baseline stays at `c3d7dc0` until they are done or dismissed.
 
 ## 2026-12-12: ondata's `CKAN_AUDIT_LOG` ported

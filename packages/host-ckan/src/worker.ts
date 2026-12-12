@@ -48,7 +48,8 @@ let engine: Engine | undefined;
 
 export default createWorkerHandler<Env>({
   buildServer: (env) => buildServer((engine ??= createCkanEngine(env)), {
-    instructions: (typeof env.CKAN_HOSTED_INSTRUCTIONS === "string" && env.CKAN_HOSTED_INSTRUCTIONS) || HOSTED_ENDPOINT_INSTRUCTIONS
+    // An empty, blank or non-string value is not a text: the default is sent.
+    instructions: (typeof env.CKAN_HOSTED_INSTRUCTIONS === "string" && env.CKAN_HOSTED_INSTRUCTIONS.trim()) || HOSTED_ENDPOINT_INSTRUCTIONS
   }),
   health: () => ({
     status: "ok",

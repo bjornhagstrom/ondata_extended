@@ -46,4 +46,11 @@ describe("the Worker's initialize", () => {
     expect(await instructionsIn(await initialize({ CKAN_HOSTED_INSTRUCTIONS: "Test instance: interactive use only." })))
       .toBe("Test instance: interactive use only.");
   });
+
+  it("an empty, blank or non-string CKAN_HOSTED_INSTRUCTIONS keeps the default", async () => {
+    for (const value of ["", "   ", 5]) {
+      const env = { CKAN_HOSTED_INSTRUCTIONS: value } as unknown as Record<string, string>;
+      expect(await instructionsIn(await initialize(env))).toBe(HOSTED_ENDPOINT_INSTRUCTIONS);
+    }
+  });
 });
