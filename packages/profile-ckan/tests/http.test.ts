@@ -27,7 +27,7 @@ import {
   summarizeToolError,
   __setDnsResolverForTests
 } from "@ondata-extended/core";
-import { makeCkanRequest, CkanApiError, CkanTransportError, formatCkanError, getTtlForAction } from "../src/utils/http.js";
+import { makeCkanRequest, CkanApiError, CkanNotApiError, describeNonCkanBody, CkanTransportError, formatCkanError, getTtlForAction } from "../src/utils/http.js";
 import { ckanContext, ckanEngine, fetchedHeaders, fetchedUrl, jsonResponse, mockFetch, stubPublicDns } from "./helpers.js";
 import successResponse from "./fixtures/responses/status-success.json";
 
@@ -303,12 +303,13 @@ describe("makeCkanRequest", () => {
       expect(fetch).toHaveBeenCalledTimes(1);
     });
 
-    it("retries only once: a second challenge fails as success=false", async () => {
+    // ondata f6df426 (#624): the second challenge is a non-CKAN HTML page.
+    it("retries only once: a second challenge fails as a non-CKAN HTML page", async () => {
       const fetch = sequence(challenge);
 
       await expect(
         makeCkanRequest<any>(ckanContext(), "https://www.dati.gov.it/opendata", "status_show", {}, { cache: false, rateLimit: false })
-      ).rejects.toThrow("CKAN API returned success=false");
+      ).rejects.toThrow("The address answered with an HTML page, not a CKAN API response");
       expect(fetch).toHaveBeenCalledTimes(2);
     });
 
@@ -364,6 +365,67 @@ describe("makeCkanRequest", () => {
     }
     expect(caught).toBeInstanceOf(Error);
     expect((caught as Error).message).not.toContain("SECRET_INTERNAL_DETAIL");
+  });
+
+  // ondata f6df426 (#624, #625). Reach: the portal answers through a fake `fetch` instead of axios.
+  describe('200 answer that is not a CKAN envelope (#624)', () => {
+    const wafPage = '<!DOCTYPE html><html><head><title id="slg-title"></title></head><body>SECRET_WAF_DETAIL</body></html>';
+
+    it('an HTML page throws CkanNotApiError naming only the kind of answer', async () => {
+      mockFetch(async () => new Response(wafPage, { status: 200, headers: { 'content-type': 'text/html' } }));
+      let caught: unknown;
+      try {
+        await makeCkanRequest(ckanContext(), 'https://example.org/wrong', 'package_search', {}, { cache: false, rateLimit: false });
+      } catch (e) {
+        caught = e;
+      }
+      expect(caught).toBeInstanceOf(CkanNotApiError);
+      expect((caught as Error).message).toBe('The address answered with an HTML page, not a CKAN API response, for action "package_search".');
+      // GHSA-6f9w: the body never reaches the caller
+      expect((caught as Error).message).not.toContain('SECRET_WAF_DETAIL');
+    });
+
+    it('a real CKAN success=false is not mistaken for a non-CKAN answer', async () => {
+      mockFetch(async () => jsonResponse({ success: false, error: { message: 'x' } }));
+      const err = await makeCkanRequest(ckanContext(), 'https://example.org', 'package_search', {}, { cache: false, rateLimit: false }).then(() => new Error('resolved'), (e: Error) => e);
+      expect(err).toBeInstanceOf(CkanApiError);
+      expect(err).not.toBeInstanceOf(CkanNotApiError);
+      expect(err.message).toBe('CKAN API returned success=false for action "package_search".');
+    });
+
+    // Not in ondata: its decoder trims the body before parsing, so whitespace alone is an empty answer here too.
+    it('a 200 body of only whitespace reads as an empty answer', async () => {
+      mockFetch(async () => new Response('\n  \n', { status: 200 }));
+      const err = await makeCkanRequest(ckanContext(), 'https://example.org', 'package_search', {}, { cache: false, rateLimit: false }).then(() => new Error('resolved'), (e: Error) => e);
+      expect(err.message).toBe('The address answered with an empty answer, not a CKAN API response, for action "package_search".');
+    });
+
+    it('describeNonCkanBody names the kind of answer', () => {
+      expect(describeNonCkanBody({ success: true, result: 1 })).toBeNull();
+      expect(describeNonCkanBody({ success: false })).toBeNull();
+      expect(describeNonCkanBody(wafPage)).toBe('an HTML page');
+      expect(describeNonCkanBody('  \n<html>')).toBe('an HTML page');
+      expect(describeNonCkanBody('plain text')).toBe('a non-JSON answer');
+      expect(describeNonCkanBody({ data: [] })).toBe('JSON that is not a CKAN response');
+      expect(describeNonCkanBody([])).toBe('JSON that is not a CKAN response');
+      expect(describeNonCkanBody('')).toBe('an empty answer');
+      expect(describeNonCkanBody(null)).toBe('an empty answer');
+    });
+
+    it('formatCkanError points at server_url, not at an unsupported action', () => {
+      const err = new CkanNotApiError('The address answered with an HTML page, not a CKAN API response, for action "package_search".', 'package_search', 'https://example.org/wrong');
+      const result = formatCkanError(err, 'ckan_package_search');
+      expect(result.startsWith('The address answered with an HTML page')).toBe(true);
+      expect(result).toContain('`server_url`');
+      expect(result).toContain('block automated clients');
+      expect(result).not.toContain('may not support this action');
+    });
+
+    it('a migrated portal keeps its notice', () => {
+      const err = new CkanNotApiError('The address answered with an HTML page, not a CKAN API response, for action "package_search".', 'package_search', 'https://catalog.data.gov');
+      const result = formatCkanError(err, 'ckan_package_search');
+      expect(result).not.toContain('`server_url` against');
+    });
   });
 
   // ondata decoded compressed axios buffers itself. With fetch the runtime decodes a declared
@@ -706,6 +768,19 @@ describe("formatCkanError", () => {
     expect(result).not.toContain("ckan_package_show");
   });
 
+  // ondata 17196f1 (#623).
+  it('404 on package_search keeps the message and says the search endpoint was not found here (#615)', () => {
+    const err = new CkanApiError('CKAN API error (404): Not Found', 404, 'package_search', 'https://example.org/data');
+    const result = formatCkanError(err, 'ckan_package_search');
+    expect(result.startsWith('CKAN API error (404): Not Found\n')).toBe(true);
+    expect(result).toContain('CKAN search endpoint was not found at this address');
+    expect(result).toContain('`server_url`');
+    expect(result).toContain('another platform');
+    // a catalogue search: nothing about a missing dataset or the package_show hint
+    expect(result).not.toContain('ckan_package_show');
+    expect(result).not.toContain('valid dataset name');
+  });
+
   it("404 on package_show mentions ckan_package_search", () => {
     const err = new CkanApiError("CKAN API error (404): Not Found", 404, "package_show");
     expect(formatCkanError(err, "ckan_package_show")).toContain("ckan_package_search");
@@ -857,6 +932,42 @@ describe("formatCkanError", () => {
     expect(formatCkanError(err, "ckan_package_search")).toContain("Portal unreachable");
   });
 
+  // ondata dbe5bc2 (#629).
+  describe('403 on datastore_search_sql names the rewrite of the refused function (#627)', () => {
+    const refusedBy = (fn: string) => new CkanApiError(
+      `CKAN API error (403): Accès non autorisé: Not authorized to call function ${fn}`, 403, 'datastore_search_sql',
+      'https://donnees.montreal.ca', `Accès non autorisé: Not authorized to call function ${fn}`
+    );
+    const cases: [string, string][] = [
+      // COUNT, not SUM: on no rows SUM gives NULL and COUNT gives 0 (checked on Montréal)
+      ['FILTER', 'COUNT(CASE WHEN cond THEN 1 END)'],
+      ['nullif', 'CASE WHEN a = b THEN NULL ELSE a END'],
+      ['COALESCE', 'CASE WHEN a IS NULL THEN b ELSE a END'],
+      ['CAST', 'x::float'],
+      ['trim', 'btrim(x)'],
+      ['extract', "date_part('year', d)"],
+    ];
+    it.each(cases)('%s', (fn, rewrite) => {
+      const hint = formatCkanError(refusedBy(fn), 'ckan_datastore_search_sql');
+      expect(hint).toContain('not permitted on this portal');
+      expect(hint).toContain(rewrite);
+      expect(hint).toContain('Test one query before sending several');
+      expect(summarizeToolError(hint).error_kind).toBe('upstream_http');
+    });
+
+    it.each(['pg_catalog', 'constructor', '__proto__', 'toString'])('an unknown function (%s) keeps the generic advice with the CAST rewrite', (fn) => {
+      const hint = formatCkanError(refusedBy(fn), 'ckan_datastore_search_sql');
+      expect(hint).toContain('Rewrite the query without it');
+      expect(hint).toContain('"col"::float');
+      expect(hint).toContain('Test one query before sending several');
+    });
+
+    it('no rewrite for a 403 on another action', () => {
+      const err = new CkanApiError('CKAN API error (403): x', 403, 'datastore_search', undefined, 'Not authorized to call function trim');
+      expect(formatCkanError(err, 'ckan_datastore_search')).not.toContain('btrim');
+    });
+  });
+
   it("Workers: a CKAN error body reaches the message instead of the status text", async () => {
     const body = { success: false, error: { __type: "Authorization Error", message: "Not authorized to call function NULLIF" } };
     mockFetch(async () => new Response(JSON.stringify(body), { status: 403, statusText: "Forbidden" }));
@@ -866,8 +977,8 @@ describe("formatCkanError", () => {
     expect(err).toBeInstanceOf(CkanApiError);
     expect(err.message).toBe("CKAN API error (403): Not authorized to call function NULLIF");
     expect(formatCkanError(err, "ckan_datastore_search_sql")).toContain("not permitted on this portal");
-    // ondata 3369eac: CAST is the function agents hit most (their telemetry 2026-11-10); `::` is not a call.
-    expect(formatCkanError(err, "ckan_datastore_search_sql")).toContain('"col"::float');
+    // NULLIF gets its own rewrite (ondata dbe5bc2, #627)
+    expect(formatCkanError(err, "ckan_datastore_search_sql")).toContain('CASE WHEN a = b THEN NULL ELSE a END');
     expect(summarizeToolError(formatCkanError(err, "ckan_datastore_search_sql")).error_kind).toBe("upstream_http");
   });
 
@@ -922,6 +1033,24 @@ describe("formatCkanError", () => {
     const text = formatCkanError(err, "ckan_datastore_search_sql");
     expect(text).toContain("SQL");
     expect(text).not.toContain("parameters may conflict");
+  });
+
+  // ondata 4ed87ef (#608): the column-quoting hint.
+  it.each([
+    ['unquoted capital letters', '(psycopg2.errors.UndefinedColumn) column "sezione" does not exist'],
+    ['unquoted spaces', '(psycopg2.errors.SyntaxError) syntax error at or near "struttura"']
+  ])('409 on datastore_search_sql with %s tells to double-quote column names', (_label, reason) => {
+    const err = new CkanApiError(`CKAN API error (409): query: ${reason}`, 409, 'datastore_search_sql', undefined, `query: ${reason}`);
+    const text = formatCkanError(err, 'ckan_datastore_search_sql');
+    expect(text).toContain('must be in double quotes');
+    expect(text).toContain('limit: 0');
+  });
+
+  it('409 on datastore_search_sql for another reason keeps the generic SQL hint', () => {
+    const err = new CkanApiError('CKAN API error (409): query: permission denied for relation x', 409, 'datastore_search_sql', undefined, 'query: permission denied for relation x');
+    const text = formatCkanError(err, 'ckan_datastore_search_sql');
+    expect(text).toContain('The portal rejected the SQL');
+    expect(text).not.toContain('double quotes');
   });
 
   it("500 mentions portal internal error", () => {

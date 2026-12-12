@@ -3,7 +3,8 @@
  *
  * Ported from ondata/ckan-mcp-server src/tools/package.ts at 09e8cdc (MIT, see NOTICE.md),
  * with the JSON metadata links on the routed API base of ondata 9e52cfa (#598, D15), and the notes, facets,
- * MIME type and access-service endpoints kept on their line of ondata 55e6f57 (#616, D18).
+ * MIME type and access-service endpoints kept on their line of ondata 55e6f57 (#616, D18), and a bare `*` sent as
+ * `*:*` of ondata 4ed87ef (#608, D19).
  */
 
 import { z } from "zod";
@@ -15,7 +16,7 @@ import { recordSearchResults } from "../utils/search-telemetry.js";
 import { addDemoFooter, wrapUntrusted } from "../utils/formatting.js";
 import { getDatasetSchema, renderSchemaFields, formatFieldsMarkdown, type RenderedField } from "../utils/scheming.js";
 import { getDatasetViewUrl, extractSourcePortal } from "../utils/url-generator.js";
-import { resolveSearchQuery, stripAccents, hasAccents, isPlainMultiTermQuery, buildOrQuery, mayNeedTextWrapping, hasExplicitBooleanOperator } from "../utils/search.js";
+import { resolveSearchQuery, normalizeMatchAll, stripAccents, hasAccents, isPlainMultiTermQuery, buildOrQuery, mayNeedTextWrapping, hasExplicitBooleanOperator } from "../utils/search.js";
 import { getPortalHvdConfig, getPortalActionBase, requiresMultilingualNormalization } from "../utils/portal-config.js";
 
 /**
@@ -1038,6 +1039,7 @@ Typical workflow: ckan_status_show (check locale) → ckan_package_search (query
   },
   async handler(params, ctx) {
     try {
+      params.q = normalizeMatchAll(params.q);
       const userQuery = params.q;
       let query = userQuery;
       let effectiveSort = params.sort;

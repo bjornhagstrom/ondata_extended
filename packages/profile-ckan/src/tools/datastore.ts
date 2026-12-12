@@ -2,7 +2,8 @@
  * CKAN DataStore tools
  *
  * Ported from ondata/ckan-mcp-server src/tools/datastore.ts at 09e8cdc (MIT, see NOTICE.md),
- * with the object `q` of ondata bbb4a26 (#603, D17).
+ * with the object `q` of ondata bbb4a26 (#603, D17) and the column-quoting line of the `sql` argument of
+ * 4ed87ef (#608, D19).
  */
 
 import { z } from "zod";
@@ -300,7 +301,7 @@ Typical workflow: ckan_package_show (get resource_id) → ckan_datastore_search_
 Security note: SQL queries are forwarded directly to the CKAN DataStore API. The CKAN server enforces its own access controls and read-only permissions. No local database is exposed. Queries are limited to public DataStore resources on the target portal.`,
   inputSchema: {
     server_url: z.string().url().describe("Base URL of the CKAN server (e.g., https://dati.gov.it/opendata)"),
-    sql: z.string().min(1).describe("SQL SELECT query; resource_id is the table name, must be double-quoted (e.g., SELECT * FROM \"abc-123\" LIMIT 10)"),
+    sql: z.string().min(1).describe("SQL SELECT query; resource_id is the table name, must be double-quoted (e.g., SELECT * FROM \"abc-123\" LIMIT 10). Column names with capitals, spaces or accents must be double-quoted too (SELECT \"Comune\" ...)"),
     response_format: ResponseFormatSchema
   },
   strictInput: true,

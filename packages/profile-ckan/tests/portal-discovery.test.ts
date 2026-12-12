@@ -3,11 +3,13 @@
 // core (`ckanClient`). ondata's cache was module-level and reset with `__resetCacheForTests`;
 // here it belongs to the engine, so calls that must share it go through one client (one engine),
 // and a fresh client starts with an empty cache. DNS is stubbed to a public address (the core
-// checks the first hop). Expectations unchanged. Includes the tests added in ondata 9e52cfa (#598, D15)
-// and 81fad15 (#600, D16).
+// checks the first hop). Expectations unchanged. Includes the tests added in ondata 9e52cfa (#598, D15),
+// 81fad15 (#600, D16) and 856e8ce (#611, D19); for #611's concurrent calls the client is built before them, so
+// both share one engine as ondata's calls shared its module cache.
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { __setDnsResolverForTests } from "@ondata-extended/core";
 import { ckanClient, stubPublicDns } from "./helpers.js";
+import { __setSharedDownloadWaitForTests } from "../src/tools/portal-discovery.js";
 
 const portal = (href: string, title: string, country: string) => ({
   Href: href,
@@ -35,6 +37,7 @@ describe("ckan_find_portals", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     __setDnsResolverForTests(null);
   });
@@ -202,6 +205,153 @@ describe("ckan_find_portals", () => {
       await callFindPortals({ country: "Italy" });
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    // Not in ondata: on Workers a download whose request ended can stay unsettled for good. A later call waits on it
+    // only until its deadline, and a download past the deadline is started again.
+    it("does not wait for good on a shared download that never settles", async () => {
+      __setSharedDownloadWaitForTests(200);
+      try {
+        let calls = 0;
+        // The first download never settles on its own; it honours the abort so no core timer is left armed.
+        const hang = (_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        });
+        const fetchMock = vi.fn().mockImplementation((input: unknown, init?: RequestInit) =>
+          (calls++ === 0 ? hang(input, init) : Promise.resolve(registry())));
+        vi.stubGlobal("fetch", fetchMock);
+        client = await ckanClient();
+
+        void callFindPortals({ country: "Italy" }); // its download never settles
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        const waiting = await callFindPortals({ country: "Italy" });
+        expect(waiting.isError).toBe(true);
+        expect(waiting.content[0].text).toContain("datashades.info did not answer in time");
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        await new Promise((resolve) => setTimeout(resolve, 20)); // clearly past the deadline
+        const fresh = await callFindPortals({ country: "Italy" });
+        expect(fresh.isError).toBeFalsy();
+        expect(fresh.content[0].text).toContain("dati.comune.milano.it");
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      } finally {
+        __setSharedDownloadWaitForTests(null);
+      }
+    });
+
+    // Not in ondata: a replaced download that settles late does not drop the download that replaced it, so a call
+    // arriving after that still shares the newer one.
+    it("a replaced download settling late leaves its successor shared", async () => {
+      __setSharedDownloadWaitForTests(200);
+      try {
+        const delays = [260, 150]; // the first download settles after the second has started
+        const fetchMock = vi.fn().mockImplementation(() => {
+          const ms = delays.shift() ?? 0;
+          return new Promise<Response>((resolve) => setTimeout(() => resolve(registry()), ms));
+        });
+        vi.stubGlobal("fetch", fetchMock);
+        client = await ckanClient();
+        const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        void callFindPortals({ country: "Italy" }); // t=0: download 1, settles at about 260 ms
+        await sleep(220);
+        const second = callFindPortals({ country: "Italy" }); // download 1 is past its 200 ms: download 2, to 370 ms
+        await sleep(70);
+        const third = callFindPortals({ country: "Italy" }); // download 1 has settled: shares download 2
+        const [b, c] = await Promise.all([second, third]);
+
+        expect(b.isError).toBeFalsy();
+        expect(c.isError).toBeFalsy();
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      } finally {
+        __setSharedDownloadWaitForTests(null);
+      }
+    });
+
+    // ondata 856e8ce (#611, D19): the last good list when datashades.info fails.
+    it("serves the last good portal list with a stale-date line when a refresh fails", async () => {
+      let now = Date.parse("2026-11-18T00:00:00Z");
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(registry())
+        .mockRejectedValue(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const fresh = await callFindPortals({ country: "Italy" });
+      expect(fresh.isError).toBeFalsy();
+      expect(fresh.content[0].text).not.toContain("datashades.info did not answer");
+
+      // Advance past the 6 h fresh TTL while staying within the 7 d last-good TTL
+      now += 7 * 3600 * 1000;
+
+      const staleMd = await callFindPortals({ country: "Italy" });
+      expect(staleMd.isError).toBeFalsy();
+      expect(staleMd.content[0].text).toContain("dati.comune.milano.it");
+      expect(staleMd.content[0].text).toContain("portal list from 2026-11-18, datashades.info did not answer");
+
+      const staleJson = await callFindPortals({ country: "Italy", response_format: "json" });
+      expect(staleJson.isError).toBeFalsy();
+      const parsed = JSON.parse(staleJson.content[0].text);
+      expect(parsed.portals[0].url).toBe("https://dati.comune.milano.it");
+      expect(parsed.note).toBe("portal list from 2026-11-18, datashades.info did not answer");
+    });
+
+    // A 200 with no usable list must not overwrite the last good copy with an empty one.
+    it.each([
+      ["no portals field", { error: "maintenance" }],
+      ["null portals", { portals: null }],
+      ["no active portals", { portals: [] }]
+    ])("keeps the last good portal list when a refresh answers 200 with %s", async (_label, body) => {
+      let now = Date.parse("2026-11-18T00:00:00Z");
+      vi.spyOn(Date, "now").mockImplementation(() => now);
+
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(registry())
+        .mockImplementation(async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+      vi.stubGlobal("fetch", fetchMock);
+
+      await callFindPortals({ country: "Italy" });
+      now += 7 * 3600 * 1000;
+
+      const stale = await callFindPortals({ country: "Italy" });
+      expect(stale.isError).toBeFalsy();
+      expect(stale.content[0].text).toContain("dati.comune.milano.it");
+      expect(stale.content[0].text).toContain("portal list from 2026-11-18, datashades.info did not answer");
+
+      // The fallback did not overwrite the last good copy: a later failure still finds it.
+      const again = await callFindPortals({ country: "Italy" });
+      expect(again.content[0].text).toContain("dati.comune.milano.it");
+    });
+
+    it("fails when fetch rejects and no last good copy exists", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockRejectedValue(new DOMException("The operation was aborted due to timeout", "TimeoutError"))
+      );
+
+      const result = await callFindPortals({ country: "Italy" });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("Could not fetch portal list from datashades.info");
+    });
+
+    it("shares one in-flight fetch across concurrent calls during a refresh", async () => {
+      // Sharpened: the registry answers after a moment, so both calls wait on it at once (an answer at once let the
+      // first call finish before the second asked, and the test passed without the shared fetch).
+      const fetchMock = vi.fn().mockImplementation(() => new Promise<Response>((resolve) => setTimeout(() => resolve(registry()), 20)));
+      vi.stubGlobal("fetch", fetchMock);
+      // One engine for both calls, as ondata's one module cache (reach: the client is built first).
+      client = await ckanClient();
+
+      const [italy, canada] = await Promise.all([
+        callFindPortals({ country: "Italy" }),
+        callFindPortals({ country: "Canada" })
+      ]);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(italy.content[0].text).toContain("dati.comune.milano.it");
+      expect(canada.content[0].text).toContain("open.canada.ca");
     });
   });
 });

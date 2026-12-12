@@ -1,5 +1,6 @@
 /**
- * Ported from ondata/ckan-mcp-server src/utils/search.ts at 09e8cdc (MIT, see NOTICE.md).
+ * Ported from ondata/ckan-mcp-server src/utils/search.ts at 09e8cdc (MIT, see NOTICE.md), with `normalizeMatchAll`
+ * of ondata 4ed87ef (#608, D19).
  */
 
 import { getPortalSearchConfig } from "./portal-config.js";
@@ -229,6 +230,15 @@ export function stripAccents(text: string): string {
 
 export function hasAccents(text: string): boolean {
   return text !== stripAccents(text);
+}
+
+/**
+ * A bare `*` (or an empty q) matches nothing on CKAN's Solr: 0 results on dati.gov.it,
+ * open.canada.ca and datos.gob.cl, which a model reads as an empty portal. Match-all is `*:*`.
+ */
+export function normalizeMatchAll(query: string): string {
+  const trimmed = query.trim();
+  return trimmed === "" || trimmed === "*" ? DEFAULT_SEARCH_QUERY : query;
 }
 
 export function resolveSearchQuery(

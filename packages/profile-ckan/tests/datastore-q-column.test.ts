@@ -2,7 +2,8 @@
 // Reach (docs/test-parity.md, principle 1): the tool is called through the whole CKAN profile on the
 // core (ckanClient) instead of a server with only the DataStore tools; ondata's axios mock becomes a
 // fake `fetch`, the `q` sent is read from the URL the portal receives, and ondata's axios rejection
-// with a 409 response becomes a 409 response with the same body. Expectations unchanged.
+// with a 409 response becomes a 409 response with the same body. Expectations unchanged, except that
+// the full-text row limit test carries ondata's changed title and expectations from 0dc8ce9 (#622, D19).
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { __setDnsResolverForTests } from "@ondata-extended/core";
 import { ckanClient, fetchedUrl, jsonResponse, mockFetch, stubPublicDns } from "./helpers.js";
@@ -60,7 +61,7 @@ describe("ckan_datastore_search q (issue #574)", () => {
     expect(new URL(fetchedUrl(fetch)).searchParams.has("q")).toBe(false);
   });
 
-  it("on the full-text row limit, suggests column-scoped q first, then filters or SQL ILIKE", async () => {
+  it("on the full-text row limit, suggests column-scoped q first, then filters, and SQL ILIKE only if the portal has it", async () => {
     fetch = mockFetch(async () => jsonResponse(FTS_LIMIT, { status: 409 }));
     const { text, isError } = await search({ q: "loan" });
     expect(isError).toBe(true);
@@ -72,5 +73,9 @@ describe("ckan_datastore_search q (issue #574)", () => {
     expect(col).toBeGreaterThan(-1);
     expect(filters).toBeGreaterThan(col);
     expect(ilike).toBeGreaterThan(col);
+    // SQL is optional in CKAN (open.canada.ca answers "Action name not known"): offered only conditionally (#614)
+    expect(text).toContain("`limit: 0`");
+    expect(text).toContain("If the portal exposes `ckan_datastore_search_sql`");
+    expect(text.indexOf("If the portal exposes")).toBeGreaterThan(filters);
   });
 });

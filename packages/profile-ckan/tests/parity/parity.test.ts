@@ -114,6 +114,34 @@ DEVIATIONS["package-search-or-md"] = {
 };
 
 /**
+ * One text swapped for another everywhere in an observation: in its text (escaped as a JSON string when the answer
+ * is JSON) and in its structured part. The swap must happen in the text.
+ */
+function swapEverywhere(theirs: Observed, from: string, to: string): Observed {
+  const escaped = (t: string) => JSON.stringify(t).slice(1, -1);
+  const swapJson = (t: string) => t.split(escaped(from)).join(escaped(to));
+  const isJson = theirs.text.trimStart().startsWith("{");
+  const text = isJson ? swapJson(theirs.text) : theirs.text.split(from).join(to);
+  expect(text).not.toBe(theirs.text);
+  return { ...theirs, text, extra: JSON.parse(swapJson(JSON.stringify(theirs.extra))) };
+}
+
+/**
+ * D19: ondata 4ed87ef (#608) answers a 409 on datastore_search_sql whose reason names a missing column with the
+ * column-quoting hint instead of the generic SQL hint. Everything else is ondata's.
+ */
+for (const caseId of ["datastore-sql-bad-column-md", "datastore-sql-bad-column-json"]) {
+  DEVIATIONS[caseId] = {
+    id: "D19",
+    check(ours, theirs) {
+      const generic = "→ The portal rejected the SQL (reason above). Check table and column names with `ckan_datastore_search` (limit 1), then fix the query.";
+      const quoting = "→ Column names with capital letters, spaces or accents must be in double quotes: `SELECT \"Comune\", \"Luogo di nascita\" FROM \"<resource_id>\"`. Without quotes PostgreSQL lowercases them (`Comune` becomes `comune`) or breaks at the spaces. Get the exact names with `ckan_datastore_search` and `limit: 0`.";
+      expect(ours).toEqual(swapEverywhere(theirs, generic, quoting));
+    }
+  };
+}
+
+/**
  * Tool list entries that differ from ondata's at 09e8cdc on purpose: each gives ondata's entry
  * with exactly the change of the ported upstream commit applied; the rest must still be equal.
  */
@@ -135,6 +163,22 @@ const LIST_DEVIATIONS: Record<string, { id: string; expected(theirs: ToolEntry, 
           "  - limit (number): Max results to return (default 10, max 50)\n",
           "  - limit (number): Max results to return (default 10, max 50)\n  - response_format ('markdown' | 'json'): Output format (default: 'markdown')\n"),
         inputSchema: { ...theirs.inputSchema, properties: { ...theirs.inputSchema.properties, response_format: responseFormat } }
+      };
+    }
+  },
+  /** D19: ondata 4ed87ef (#608) tells, in the `sql` argument, to double-quote column names with capitals, spaces or accents. */
+  ckan_datastore_search_sql: {
+    id: "D19",
+    expected(theirs) {
+      const sql = theirs.inputSchema.properties.sql as { description: string };
+      const before = "must be double-quoted (e.g., SELECT * FROM \"abc-123\" LIMIT 10)";
+      expect(sql.description.endsWith(before)).toBe(true);
+      return {
+        ...theirs,
+        inputSchema: { ...theirs.inputSchema, properties: { ...theirs.inputSchema.properties, sql: {
+          ...sql,
+          description: sql.description + ". Column names with capitals, spaces or accents must be double-quoted too (SELECT \"Comune\" ...)"
+        } } }
       };
     }
   },

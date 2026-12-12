@@ -1,6 +1,6 @@
 /**
  * Ported from ondata/ckan-mcp-server src/utils/portal-config.ts at 09e8cdc (MIT, see NOTICE.md),
- * with `getPortalActionBase` of ondata 9e52cfa (#598, D15).
+ * with `getPortalActionBase` of ondata 9e52cfa (#598, D15) and `stripApiPath` of fead8c9 (#617, D19).
  */
 
 import portalsConfig from '../portals.json';
@@ -58,7 +58,7 @@ function extractHostname(url: string): string | null {
 }
 
 export function getPortalConfig(serverUrl: string): PortalConfig | null {
-  const cleanServerUrl = normalizeUrl(serverUrl);
+  const cleanServerUrl = normalizeUrl(stripApiPath(serverUrl));
 
   const portal = (portalsConfig.portals as PortalConfig[]).find((p) => {
     const mainUrl = normalizeUrl(p.api_url);
@@ -98,8 +98,17 @@ export function isPortalSearchExplicitlyConfigured(serverUrl: string): boolean {
   return portal?.search?.force_text_field !== undefined;
 }
 
+/**
+ * Drop an API path copied into `server_url` (`.../api/3/action`, `.../api/3`, `.../api`):
+ * the server appends `/api/3/action` itself, so leaving it in doubles the path and the
+ * portal answers 404.
+ */
+export function stripApiPath(serverUrl: string): string {
+  return serverUrl.replace(/\/api(?:\/3(?:\/action)?)?\/?$/i, '');
+}
+
 export function normalizePortalUrl(serverUrl: string): string {
-  return normalizeUrl(serverUrl);
+  return normalizeUrl(stripApiPath(serverUrl));
 }
 
 export function getPortalApiUrlForHostname(hostname: string): string | null {
@@ -143,6 +152,7 @@ export function getPortalApiPath(serverUrl: string): string {
  * (ondata 9e52cfa, #598)
  */
 export function getPortalActionBase(serverUrl: string): string {
+  serverUrl = stripApiPath(serverUrl);
   let base = serverUrl;
   try {
     base = getPortalApiUrlForHostname(new URL(serverUrl).hostname) ?? serverUrl;
