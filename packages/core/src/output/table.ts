@@ -72,12 +72,40 @@ export function formatTable(rows: Row[], opts: TableOptions, limit: number): For
   return { text: text.length <= limit ? text : text.slice(0, limit), structured: structuredFor(best) };
 }
 
-/** Text cut to the limit with `trailer` kept after it (e.g. a notice the model must see). */
+/**
+ * The fence of a Markdown code block left open at the end of `text` (```` ``` ```` or `~~~`, at least three, as
+ * opened), or null when every block is closed. A closing fence is the opening character repeated at least as often.
+ */
+function openFence(text: string): string | null {
+  let open: string | null = null;
+  for (const line of text.split("\n")) {
+    const m = line.match(/^ {0,3}(`{3,}|~{3,})/);
+    if (!m) continue;
+    const fence = m[1];
+    if (open === null) open = fence;
+    else if (fence[0] === open[0] && fence.length >= open.length && line.trim() === fence) open = null;
+  }
+  return open;
+}
+
+/**
+ * Text cut to the limit with `trailer` kept after it (e.g. a notice the model must see). A code block the cut leaves
+ * open is closed before the marker, so the marker and the trailer are not read as part of it.
+ */
 export function truncateTextKeeping(text: string, trailer: string, limit: number): string {
   const joined = `${text}\n${trailer}`;
   if (joined.length <= limit) return joined;
   const marker = `\n\n... [Response truncated at ${limit} characters]\n`;
   const room = limit - marker.length - trailer.length;
   if (room <= 0) return trailer.slice(0, limit);
-  return text.slice(0, room) + marker + trailer;
+  let cut = text.slice(0, room);
+  const fence = openFence(cut);
+  if (fence) {
+    const closing = `\n${fence}`;
+    cut = text.slice(0, Math.max(0, room - closing.length));
+    // A shorter cut can end before the block opened; close it only if it is still open.
+    const still = openFence(cut);
+    if (still) cut += `\n${still}`;
+  }
+  return cut + marker + trailer;
 }

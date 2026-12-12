@@ -262,6 +262,37 @@ describe("table output", () => {
     expect(out.endsWith("[MUST SEE]")).toBe(true);
     expect(out).toContain("Response truncated");
   });
+
+  // Review 2026-12-11: a cut inside a fenced block (an untrusted note, `wrapUntrusted`) left it open, so the marker
+  // and the trailer (the source line) were read as part of the block.
+  it("closes a code block the cut leaves open, before the marker and the trailer", () => {
+    const text = "Intro\n\n```text\n" + "note ".repeat(100) + "\n```\nafter";
+    const out = truncateTextKeeping(text, "[SOURCE]", 200);
+    expect(out.length).toBeLessThanOrEqual(200);
+    expect(out.endsWith("[SOURCE]")).toBe(true);
+    const beforeMarker = out.slice(0, out.indexOf("\n\n... [Response truncated"));
+    expect(beforeMarker.endsWith("\n```")).toBe(true);
+    expect((out.match(/^```/gm) ?? []).length).toBe(2);
+  });
+
+  it("uses the opening fence (tildes, a longer run) and leaves closed blocks alone", () => {
+    const tildes = truncateTextKeeping("~~~~\n" + "y".repeat(400), "[S]", 120);
+    expect(tildes.slice(0, tildes.indexOf("\n\n... [Response")).endsWith("\n~~~~")).toBe(true);
+    const closed = truncateTextKeeping("```\ncode\n```\n" + "z".repeat(400), "[S]", 120);
+    expect((closed.match(/^```/gm) ?? []).length).toBe(2);
+    expect(closed.slice(0, closed.indexOf("\n\n... [Response")).endsWith("z")).toBe(true);
+    for (const out of [tildes, closed]) expect(out.length).toBeLessThanOrEqual(120);
+  });
+
+  it("a cut that ends right after the opening fence still closes it within the limit", () => {
+    for (let limit = 60; limit <= 90; limit++) {
+      const out = truncateTextKeeping("abc\n```text\n" + "w".repeat(300), "[S]", limit);
+      expect(out.length).toBeLessThanOrEqual(limit);
+      const head = out.slice(0, out.indexOf("\n\n... [Response"));
+      const fences = (head.match(/^```/gm) ?? []).length;
+      expect(fences % 2).toBe(0);
+    }
+  });
 });
 
 describe("table channels agree (review fix)", () => {

@@ -2004,3 +2004,11 @@ the baselines in `scripts/upstream-watch.json` move.
   - Dismissed: `86c6256`, `dcc1c11`, `3d07ad4`, `9d4c4f7` (#123 to #127), a Claude plugin with a remote connector
     and a skill: packaging for ondata's distribution, not the server.
   - Dismissed: releases `d5bb96d` and `a3e438b` (version and notes) and docs-only commits.
+
+## 2026-12-13: a text cut with a trailer closes the code block it cuts
+
+`truncateTextKeeping` (the core's text answer with a trailer kept after the cut, used for the ecosystem tools' source
+line) could cut inside a fenced code block, such as an untrusted note from `wrapUntrusted`. The block then stayed
+open, and the truncation marker and the trailer were rendered as part of it, so a client could miss the source line
+(found in review, 2026-12-11). The cut now closes an open block with its own fence before the marker, within the
+limit. `truncateText`, the cut without a trailer, is ondata's and unchanged, so CKAN answers stay as ondata's.
