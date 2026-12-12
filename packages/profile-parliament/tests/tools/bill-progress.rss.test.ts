@@ -104,3 +104,27 @@ describe("bill-progress on a Camera act", () => {
     }
   }, 30000);
 });
+
+// New here: the lookup's place in the flow, after the empty-hint return. A Camera act with no timeline rows (unknown
+// act, keyword without a match) sends no Senato request at all: strict replay, no request excused.
+describe("bill-progress on a Camera act without rows", () => {
+  for (const [caseId, args] of [
+    ["bill-progress-camera-not-found", { uri: "http://dati.camera.it/ocd/attocamera.rdf/ac19_999999", limit: 100, offset: 0 }],
+    ["bill-progress-camera-keyword-nomatch", { uri: "http://dati.camera.it/ocd/attocamera.rdf/ac19_302", keyword: "zzqx", limit: 100, offset: 0 }]
+  ] as const) {
+    it(`${caseId}: no feed lookup`, async () => {
+      const exchanges = recordedExchanges(caseId);
+      const misses: string[] = [];
+      const keys: string[] = [];
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = replayingFetch(exchanges, misses, keys);
+      try {
+        const result = await billProgressTool.execute(args as never, testContext());
+        expect(result.rows).toEqual([]);
+        expect([...misses, ...unusedExchanges(exchanges, keys)]).toEqual([]);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    }, 30000);
+  }
+});

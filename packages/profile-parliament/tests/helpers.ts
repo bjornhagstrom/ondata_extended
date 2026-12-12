@@ -4,7 +4,7 @@
  * engine context whose `fetch` answers from a parity recording (tests/parity/recorded: Camera
  * recorded live on 2026-11-10, Senato synthetic). Only `fetch` and DNS are stubbed; the core's
  * client, guards and host policies run for real. A request the recording does not hold fails the
- * test.
+ * test, except the one Camera feed lookup of a `bill-progress` call (P15, `withoutCameraRssLookup`).
  */
 
 import { readFileSync } from "node:fs";
@@ -42,7 +42,7 @@ export async function withRecording<T>(caseId: string, fn: (ctx: EngineContext) 
   try {
     const out = await fn(testContext());
     // P15: the Camera feed lookup, made after these recordings, may be the one request not recorded.
-    expect([...withoutCameraRssLookup(misses), ...unusedExchanges(exchanges, keys)]).toEqual([]);
+    expect([...withoutCameraRssLookup(misses, caseId.startsWith("bill-progress") ? "bill-progress" : ""), ...unusedExchanges(exchanges, keys)]).toEqual([]);
     return out;
   } finally {
     globalThis.fetch = realFetch;

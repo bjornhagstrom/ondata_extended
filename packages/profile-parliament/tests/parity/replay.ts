@@ -9,7 +9,8 @@
  * would otherwise pass here and fail against the firewalls it exists for. Redirects are recorded
  * as they come (both servers fetch with `redirect: "manual"`). A request with no recording, a
  * request asked more often than in the recording, and a header difference are all reported as
- * misses, so a test that asserts no misses sees every difference in what is sent.
+ * misses, so a test that asserts no misses sees every difference in what is sent (P15 excuses one
+ * request, below).
  */
 
 export interface RecordedExchange {
@@ -107,14 +108,21 @@ export function unusedExchanges(exchanges: RecordedExchange[], replayedKeys: str
 
 /**
  * P15: the Camera feed lookup of the original's a8384ff (#121), a Senato query made after the recordings at fd46810.
- * Our side may miss exactly this request (a recorded case holds no answer for it, so the lookup fails and `rss_url`
- * stays empty, as in the recording), at most once per call. Returns the other misses.
+ * A `bill-progress` call on our side may miss exactly this request (a recorded case holds no answer for it, so the
+ * lookup fails and `rss_url` stays empty, as in the recording), at most once, and only to dati.senato.it. Any other
+ * tool, a second lookup or the same query to another host is not excused. Returns the misses still to report.
  */
-export function withoutCameraRssLookup(misses: string[]): string[] {
+export function withoutCameraRssLookup(misses: string[], tool: string): string[] {
+  if (tool !== "bill-progress") return misses;
   const isLookup = (m: string) => {
     if (!m.startsWith("NOT RECORDED: ")) return false;
-    const text = decodeURIComponent(m.replace(/\+/g, " "));
-    return text.includes("dati.senato.it") && text.includes("osr:numeroFase ?nf ; osr:ramo ?r") && /STR\(\?r\) = "C"\)\s*\}\s*LIMIT 2/.test(text);
+    const [, url] = m.slice("NOT RECORDED: ".length).split(" ");
+    let host: string;
+    try { host = new URL(url).hostname; } catch { return false; }
+    if (host !== "dati.senato.it") return false;
+    let text: string;
+    try { text = decodeURIComponent(m.replace(/\+/g, " ")); } catch { return false; }
+    return text.includes("osr:numeroFase ?nf ; osr:ramo ?r") && /STR\(\?r\) = "C"\)\s*\}\s*LIMIT 2/.test(text);
   };
   const lookups = misses.filter(isLookup);
   if (lookups.length > 1) return misses;
