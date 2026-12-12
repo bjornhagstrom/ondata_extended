@@ -1925,6 +1925,18 @@ commits from 2026-11-21 to 2026-12-10, ported with their tests (deviation D19, `
 28 ondata tests ported, and the expectations ondata changed in three tests (`0dc8ce9`, `f6df426`, `dbe5bc2`) changed here too. One test is sharpened: the
 concurrent registry calls of #611, which passed here without the shared download.
 
-Still to do from this range, each its own round: `CKAN_AUDIT_LOG` (#606), the Worker's fair-use instructions (#607)
-and per-IP rate limit (#609), and from italianparliament-mcp `destructiveHint=false` (#130) and `rss_url` (#121).
+Still to do from this range, each its own round: `CKAN_AUDIT_LOG` (#606, done in the entry below), the Worker's
+fair-use instructions (#607) and per-IP rate limit (#609), and from italianparliament-mcp `destructiveHint=false` (#130) and `rss_url` (#121).
 The watch baseline stays at `c3d7dc0` until they are done or dismissed.
+
+## 2026-12-12: ondata's `CKAN_AUDIT_LOG` ported
+
+ondata `63deb9b` (#606): `CKAN_AUDIT_LOG=full|minimal|off` trims or turns off the two stderr lines the CKAN profile
+writes on Node, the audit line per request and the `success=false` line with the portal's answer (deviation D20,
+`docs/test-parity.md`). `full` stays the default, so nothing changes unless it is set. `minimal` leaves out what a user
+typed (`q`, `fq`, `sql`, `id`) and cuts the portal URL to its origin and path; `off` writes neither line.
+
+ondata reads `process.env` directly. Here the setting comes through the core config (build rule 7), as `AUDIT_LOG`
+under the host's prefixes, so the CKAN host reads `CKAN_AUDIT_LOG`. On Node the config source is `process.env` itself,
+so the value is read on every call as in ondata. The audit line is written on Node only, as in ondata; the
+`success=false` line follows the setting wherever it is written. 12 ondata tests ported.
