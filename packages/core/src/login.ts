@@ -33,7 +33,7 @@ export interface LoginPageText {
 }
 
 /**
- * Counts password attempts, e.g. a Workers rate limiting binding: `success` is false once a key has had its share. A
+ * Counts password attempts (and, as a Worker's `requestLimit`, requests), e.g. a Workers rate limiting binding: `success` is false once a key has had its share. A
  * structural type, so the core depends on no platform's types. The address it counts by is Cloudflare's
  * `CF-Connecting-IP` header, which only Cloudflare sets: behind another platform a client could set it, so a limiter
  * there needs a host that sets the address itself.

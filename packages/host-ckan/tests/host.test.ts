@@ -52,6 +52,7 @@ describe("service notices (deployment settings, ondata's texts by default)", () 
     expect(toml).toContain("not ondata's service");
     expect(toml).not.toContain("Demo instance");
     expect(toml).not.toContain("free public hosted instance");
+    expect(toml).not.toContain("free hosted instance of CKAN MCP Server");
     expect(toml).toMatch(/^send_metrics = false$/m);
   });
 });

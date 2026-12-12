@@ -46,7 +46,9 @@ export interface WorkerHostOptions<Env> {
    * A limit on POST /mcp per client address (the `CF-Connecting-IP` header; see `AttemptLimiter`), e.g. a Workers rate
    * limiting binding. A refused request gets 429 with `Retry-After` and a JSON-RPC error carrying `message`. It fails
    * open: without the limiter, without the header, or when the limiter throws, the request is served (a service limit,
-   * unlike a login's, which stays closed). Derived from ondata/ckan-mcp-server 2dfa1c9 (#609).
+   * unlike a login's, which stays closed). The key is the bare address, so services given the same limiter share one
+   * count. Behind a service's login only requests with a valid token reach it; a refused login is not counted.
+   * Derived from ondata/ckan-mcp-server 2dfa1c9 (#609).
    */
   requestLimit?: RequestLimit<Env>;
 }

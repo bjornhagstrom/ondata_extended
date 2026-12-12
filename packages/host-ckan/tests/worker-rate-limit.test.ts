@@ -35,6 +35,17 @@ describe("Worker per-IP rate limit", () => {
     expect(env.MCP_RATE_LIMITER.limit).toHaveBeenCalledWith({ key: "203.0.113.7" });
   });
 
+  // New here: the whole refusal against ondata's text as written in 2dfa1c9, not the code's own constant.
+  it("the refusal is ondata's, byte for byte", async () => {
+    const res = await worker.fetch(mcpRequest("203.0.113.7"), asEnv({ MCP_RATE_LIMITER: limiter(false) }));
+    expect(await res.text()).toBe(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message:
+      "Too many requests from this address to the free hosted instance of CKAN MCP Server " +
+      "(limit: 200 per minute). It is meant for interactive use, not bulk work. " +
+      "For bulk access install the server locally or call the portal's CKAN API directly: " +
+      "https://github.com/ondata/ckan-mcp-server" } }));
+    expect([...res.headers.keys()].sort()).toEqual(["access-control-allow-origin", "content-type", "retry-after"]);
+  });
+
   it("serves the request when the limiter allows it", async () => {
     const res = await worker.fetch(mcpRequest("203.0.113.7"), asEnv({ MCP_RATE_LIMITER: limiter(true) }));
     expect(res.status).toBe(200);
