@@ -1948,5 +1948,6 @@ it comes from its bindings (none set, so `full`). Whether the Worker's runtime w
 ondata `7884ccc` (#607): the public Worker sends a fair-use text as MCP server instructions at initialize; stdio and
 Node HTTP send none (deviation D21, `docs/test-parity.md`). The text is ondata's, byte for byte, in `host-ckan`
 (deployment text belongs to the host, not the profile). As with the Worker's service headers and demo notice, ondata's
-text is the default and a deployment can set its own, here with `CKAN_HOSTED_INSTRUCTIONS`. Our test Worker keeps the
-default, as it keeps ondata's headers.
+text is the default and a deployment can set its own, here with `CKAN_HOSTED_INSTRUCTIONS`. Our test Worker sets its
+own (`packages/host-ckan/wrangler.toml`), as it does for its headers and demo notice: ondata's text calls itself the
+free public hosted instance of CKAN MCP Server, which a test instance of this project is not.
