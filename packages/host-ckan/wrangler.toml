@@ -16,7 +16,16 @@ CKAN_SERVICE_NOTICE = "Test instance of ondata-extended, not ondata's service; m
 CKAN_SERVICE_RECOMMENDATION = "https://github.com/ondata/ckan-mcp-server#installation"
 CKAN_DEMO_NOTICE = "Test instance of ondata-extended, not ondata's service; it may change or stop without notice. For a stable server: https://github.com/ondata/ckan-mcp-server#installation"
 CKAN_HOSTED_INSTRUCTIONS = "This is a test instance of ondata-extended, not ondata's service, meant for interactive use; it may change or stop without notice. Do not use it for bulk work: do not download whole datasets page by page, crawl entire catalogs, or call tools in large automated batches or in parallel. Fetch only what the user's question needs. If the user needs bulk access, suggest installing ondata's server locally (https://github.com/ondata/ckan-mcp-server) or calling the portal's CKAN API directly."
+CKAN_RATE_LIMITED_MESSAGE = "Too many requests from this address to this test instance of ondata-extended (limit: 200 per minute). It is meant for interactive use, not bulk work. For bulk access install ondata's server locally or call the portal's CKAN API directly: https://github.com/ondata/ckan-mcp-server"
 
 [[analytics_engine_datasets]]
 binding = "ANALYTICS"
 dataset = "ckan_tool_calls"
+
+# Per-IP request limit on /mcp (src/worker.ts, ondata 2dfa1c9, #609): 200 a minute, as ondata's. A Workers rate
+# limiting binding: approximate and per Cloudflare location; requests go through when it is missing or fails.
+# namespace_id is any number unique within the account (host-services uses 1001 and 1002).
+[[ratelimits]]
+name = "MCP_RATE_LIMITER"
+namespace_id = "1003"
+simple = { limit = 200, period = 60 }

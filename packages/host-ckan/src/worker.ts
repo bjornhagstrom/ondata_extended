@@ -7,14 +7,22 @@
  * version is ours (docs/DECISIONS.md). The service notices (headers, and the Markdown footer the
  * profile adds on Workers) are the deployment's: ondata's texts unless `CKAN_SERVICE_NOTICE`,
  * `CKAN_SERVICE_RECOMMENDATION` and `CKAN_DEMO_NOTICE` are set. The fair-use instructions sent at
- * initialize are ondata's of 7884ccc (#607, D21) unless `CKAN_HOSTED_INSTRUCTIONS` is set.
+ * initialize are ondata's of 7884ccc (#607, D21) unless `CKAN_HOSTED_INSTRUCTIONS` is set, and so is the per-IP
+ * limit's refusal of 2dfa1c9 (#609, D22) unless `CKAN_RATE_LIMITED_MESSAGE` is set.
  */
 
-import { createWorkerHandler, type AnalyticsEngineDataset, type ConfigSource, type Engine } from "@ondata-extended/core";
+import { createWorkerHandler, type AnalyticsEngineDataset, type AttemptLimiter, type ConfigSource, type Engine } from "@ondata-extended/core";
 import { buildServer, createCkanEngine, HOSTED_ENDPOINT_INSTRUCTIONS, profile, SERVER_VERSION } from "./server.js";
 import { landingPage } from "./landing.js";
 
-type Env = ConfigSource & { ANALYTICS?: AnalyticsEngineDataset };
+type Env = ConfigSource & { ANALYTICS?: AnalyticsEngineDataset; MCP_RATE_LIMITER?: AttemptLimiter };
+
+/** ondata 2dfa1c9 (#609, D22), byte for byte; a deployment can set its own with `CKAN_RATE_LIMITED_MESSAGE`. */
+export const RATE_LIMITED_MESSAGE =
+  "Too many requests from this address to the free hosted instance of CKAN MCP Server " +
+  "(limit: 200 per minute). It is meant for interactive use, not bulk work. " +
+  "For bulk access install the server locally or call the portal's CKAN API directly: " +
+  "https://github.com/ondata/ckan-mcp-server";
 
 const SINGLE_FIELDS = [
   "q", "fq", "query", "id", "name", "pattern", "resource_id", "format_filter", "sort", "rows", "limit",
@@ -73,6 +81,14 @@ export default createWorkerHandler<Env>({
     doubles: [Number(logEntry["duration_ms"] ?? 0), logEntry["cache_hit"] ? 1 : 0],
     indexes: [String(logEntry["tool"] ?? "")]
   }),
+  // Per-IP limit (200/min, see wrangler.toml). ondata measured 2026-11-14/21: assistants peaked
+  // at 105 requests/min per IP, bulk scrapers at 465-3,620. Approximate and per
+  // Cloudflare location; if the binding is missing or fails, requests go through.
+  requestLimit: {
+    limiter: (env) => env.MCP_RATE_LIMITER,
+    // As for the instructions: an empty, blank or non-string value keeps ondata's text.
+    message: (env) => (typeof env.CKAN_RATE_LIMITED_MESSAGE === "string" && env.CKAN_RATE_LIMITED_MESSAGE.trim()) || RATE_LIMITED_MESSAGE
+  },
   // ondata's values unless the deployment sets its own (wrangler.toml [vars])
   extraHeaders: (env) => ({
     "X-Service-Notice": env.CKAN_SERVICE_NOTICE || "Demo instance - 100k requests/day shared quota",

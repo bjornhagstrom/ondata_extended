@@ -13,7 +13,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { summarizeToolError, takeTelemetry } from "./telemetry.js";
 import {
   authorizationServerMetadata, authorize, hasAccess, loginConfigured, loginKeys, loginUrls, protectedResourceMetadata, register, token,
-  unauthorized, type ServiceLogin
+  unauthorized, type AttemptLimiter, type ServiceLogin
 } from "./login.js";
 
 export interface AnalyticsEngineDataset {
@@ -42,6 +42,21 @@ export interface WorkerHostOptions<Env> {
    * answer they say "ok".
    */
   jsonResponse?: boolean;
+  /**
+   * A limit on POST /mcp per client address (the `CF-Connecting-IP` header; see `AttemptLimiter`), e.g. a Workers rate
+   * limiting binding. A refused request gets 429 with `Retry-After` and a JSON-RPC error carrying `message`. It fails
+   * open: without the limiter, without the header, or when the limiter throws, the request is served (a service limit,
+   * unlike a login's, which stays closed). Derived from ondata/ckan-mcp-server 2dfa1c9 (#609).
+   */
+  requestLimit?: RequestLimit<Env>;
+}
+
+export interface RequestLimit<Env> {
+  limiter(env: Env): AttemptLimiter | undefined;
+  /** The JSON-RPC error message; a function when it depends on the deployment's env. */
+  message: string | ((env: Env) => string);
+  /** Seconds in `Retry-After`; the limiter's period. Default 60. */
+  retryAfterSeconds?: number;
 }
 
 const CORS = { "Access-Control-Allow-Origin": "*" };
@@ -62,7 +77,23 @@ export function pickTelemetryFields(tool: string, args: Record<string, unknown>,
 
 
 /** What serving one MCP endpoint needs; shared by the one-service and the several-service handler. */
-type McpRoute<Env> = Pick<WorkerHostOptions<Env>, "buildServer" | "logEntry" | "analytics" | "dataPoint" | "extraHeaders" | "jsonResponse">;
+type McpRoute<Env> = Pick<WorkerHostOptions<Env>, "buildServer" | "logEntry" | "analytics" | "dataPoint" | "extraHeaders" | "jsonResponse" | "requestLimit">;
+
+/** The 429 answer when `requestLimit` refuses, or null to serve the request. */
+async function refusedByLimit<Env>(request: Request, env: Env, limit: RequestLimit<Env> | undefined): Promise<Response | null> {
+  const limiter = limit?.limiter(env);
+  const address = request.headers.get("CF-Connecting-IP");
+  if (!limit || !limiter || !address) return null;
+  let allowed = true;
+  try {
+    allowed = (await limiter.limit({ key: address })).success;
+  } catch { /* fail open */ }
+  if (allowed) return null;
+  return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message: typeof limit.message === "function" ? limit.message(env) : limit.message } }), {
+    status: 429,
+    headers: { "Content-Type": "application/json", "Retry-After": String(limit.retryAfterSeconds ?? 60), ...CORS }
+  });
+}
 
 const notFound = () => new Response("Not Found", { status: 404, headers: CORS });
 const jsonResponse = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", ...CORS } });
@@ -83,6 +114,9 @@ async function serveMcp<Env>(request: Request, env: Env, options: McpRoute<Env>)
       }
     });
   }
+
+  const refused = await refusedByLimit(request, env, options.requestLimit);
+  if (refused) return refused;
 
   try {
     const server = options.buildServer(env);

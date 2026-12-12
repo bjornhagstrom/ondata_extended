@@ -1925,8 +1925,9 @@ commits from 2026-11-21 to 2026-12-10, ported with their tests (deviation D19, `
 28 ondata tests ported, and the expectations ondata changed in three tests (`0dc8ce9`, `f6df426`, `dbe5bc2`) changed here too. One test is sharpened: the
 concurrent registry calls of #611, which passed here without the shared download.
 
-Still to do from this range, each its own round: `CKAN_AUDIT_LOG` (#606) and the Worker's
-fair-use instructions (#607), both done in the entries below, the per-IP rate limit (#609), and from italianparliament-mcp `destructiveHint=false` (#130) and `rss_url` (#121).
+From this range, `CKAN_AUDIT_LOG` (#606), the Worker's fair-use instructions (#607) and its per-IP rate limit (#609)
+were each ported in their own round (entries below). Still to do: from italianparliament-mcp `destructiveHint=false`
+(#130) and `rss_url` (#121).
 The watch baseline stays at `c3d7dc0` until they are done or dismissed.
 
 ## 2026-12-12: ondata's `CKAN_AUDIT_LOG` ported
@@ -1951,3 +1952,17 @@ Node HTTP send none (deviation D21, `docs/test-parity.md`). The text is ondata's
 text is the default and a deployment can set its own, here with `CKAN_HOSTED_INSTRUCTIONS`. Our test Worker sets its
 own (`packages/host-ckan/wrangler.toml`), as it does for its headers and demo notice: ondata's text calls itself the
 free public hosted instance of CKAN MCP Server, which a test instance of this project is not.
+
+## 2026-12-12: ondata's per-IP rate limit on the hosted Worker ported
+
+ondata `2dfa1c9` (#609): POST `/mcp` on the public Worker is limited to 200 requests a minute per client address,
+through a Workers rate limiting binding; a refusal is a 429 with `Retry-After: 60` and a JSON-RPC error, and the limit
+fails open (deviation D22, `docs/test-parity.md`). ondata measured assistants at up to 105 requests a minute per
+address and bulk scrapers at 465 to 3,620.
+
+The check is generic, so it lives in the core's Worker handlers as `requestLimit` (a limiter from the env, the refusal
+text, `Retry-After`), next to the login's attempt limiter, which uses the same structural `AttemptLimiter` type. Unlike
+the login's limiter, which keeps a login closed without it, this one fails open, as ondata's: it protects a shared
+service, and a broken binding should not take the service down. The CKAN host passes its binding, `MCP_RATE_LIMITER`
+(`namespace_id` 1003; host-services has 1001 and 1002), and ondata's text, or its own with `CKAN_RATE_LIMITED_MESSAGE`,
+which our test Worker sets for the same reason as its instructions. Other hosts are not limited until they opt in.
