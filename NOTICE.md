@@ -20,7 +20,8 @@ commit `fd46810`; the files say which original they follow. Its model-facing tex
 
 Some data files are ondata's, copied unchanged from `09e8cdc` (JSON cannot carry a header): the portal registry
 `packages/profile-ckan/src/portals.json`, the test fixtures under `packages/profile-ckan/tests/fixtures/` and the
-smoke cases `packages/host-ckan/tests/smoke/cases.json`.
+smoke cases `packages/host-ckan/tests/smoke/cases.json`. Fixtures added later come from the ondata commit their
+port names: `tests/fixtures/errors/success-false-echo.json` from `63deb9b` (D20).
 
 This project is not affiliated with or endorsed by the onData association.
 

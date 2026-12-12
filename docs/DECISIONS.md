@@ -1938,5 +1938,7 @@ typed (`q`, `fq`, `sql`, `id`) and cuts the portal URL to its origin and path; `
 
 ondata reads `process.env` directly. Here the setting comes through the core config (build rule 7), as `AUDIT_LOG`
 under the host's prefixes, so the CKAN host reads `CKAN_AUDIT_LOG`. On Node the config source is `process.env` itself,
-so the value is read on every call as in ondata. The audit line is written on Node only, as in ondata; the
-`success=false` line follows the setting wherever it is written. 12 ondata tests ported.
+so the value is read on every call as in ondata. The audit line is written only where the runtime reports Node
+(`process.versions.node`), as in ondata, and both lines follow the setting wherever they are written; on the Worker
+it comes from its bindings (none set, so `full`). Whether the Worker's runtime writes them is not checked here.
+12 ondata tests ported.
