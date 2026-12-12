@@ -43,7 +43,7 @@ const redirectTo = (location: string) => () => new Response(null, { status: 302,
 const ok = () => jsonResponse(successResponse);
 
 /** Keep `process.env` as it was before each test. */
-const ENV_KEYS = ["CKAN_ALLOWED_DOMAINS", "CKAN_PRIVATE_HOSTS", "CKAN_CACHE_ENABLED", "CKAN_RATE_LIMIT_ENABLED"];
+const ENV_KEYS = ["CKAN_ALLOWED_DOMAINS", "CKAN_PRIVATE_HOSTS", "CKAN_CACHE_ENABLED", "CKAN_RATE_LIMIT_ENABLED", "CKAN_AUDIT_LOG"];
 let savedEnv: Record<string, string | undefined> = {};
 
 beforeEach(() => {
@@ -659,6 +659,10 @@ describe("makeCkanRequest cache integration", () => {
 });
 
 describe("audit logging", () => {
+  // These tests expect the default (full) line, whatever CKAN_AUDIT_LOG the caller set (ondata 63deb9b, #606, D20);
+  // the value is restored by the file's afterEach.
+  beforeEach(() => { delete process.env.CKAN_AUDIT_LOG; });
+
   it("writes JSON log to stderr after successful HTTP request", async () => {
     mockFetch(async () => jsonResponse(successResponse));
     const writeSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);

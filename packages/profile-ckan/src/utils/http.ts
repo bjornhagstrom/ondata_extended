@@ -6,7 +6,8 @@
  * unchanged, plus the `datastore_search` 409 hint of ondata bbb4a26 (#603, D17), the `"col"::float`
  * wording of 3369eac (D14), the standard status phrase of 7c327d3 (#633, `httpStatusPhrase`, D18), and of D19:
  * the hints of 4ed87ef (#608), 0dc8ce9 (#622), 17196f1 (#623) and dbe5bc2 (#629, `SQL_FUNCTION_REWRITES`),
- * `CkanNotApiError` and `describeNonCkanBody` of f6df426 (#624, #625), and `stripApiPath` of fead8c9 (#617).
+ * `CkanNotApiError` and `describeNonCkanBody` of f6df426 (#624, #625), and `stripApiPath` of fead8c9 (#617); and
+ * `CKAN_AUDIT_LOG` of 63deb9b (#606, D20).
  * As ondata's decoder, the body is trimmed before it is parsed. `makeCkanRequest` keeps ondata's fetch path (the one its Worker runs: identity
  * encoding, browser User-Agent with one honest retry for an Anubis page, 30 s timeout covering
  * the body, five redirect hops, result cache with ondata's TTL table) but sends through the
@@ -342,20 +343,49 @@ function stderr(line: string): void {
   } catch { /* ignore */ }
 }
 
+type AuditLogLevel = 'full' | 'minimal' | 'off';
+
+/**
+ * `CKAN_AUDIT_LOG` (ondata 63deb9b, #606, D20), read on every call: `full` (default), `minimal` (no `q`, `fq`,
+ * `sql` or `id`, which can carry what the user typed) or `off`. Any other value is `full`. Read through the
+ * core config, so the name follows the host's prefixes as every other CKAN setting does.
+ */
+function ckanAuditLog(ctx: EngineContext): AuditLogLevel {
+  const level = (ctx.config.get('AUDIT_LOG') ?? '').trim().toLowerCase();
+  return level === 'minimal' || level === 'off' ? level : 'full';
+}
+
+/**
+ * The server URL as `minimal` logs it: origin plus path, without the userinfo, query or
+ * fragment a caller can put in `server_url`. `validateServerUrl` has parsed it already.
+ */
+function auditServerUrl(serverUrl: string): string {
+  try {
+    const url = new URL(serverUrl);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return '';
+  }
+}
+
 /** One JSON line per request on stderr, on Node only (ondata's audit log). */
-function auditLog(serverUrl: string, action: string, params: Record<string, any>, cacheHit: boolean): void {
+function auditLog(ctx: EngineContext, serverUrl: string, action: string, params: Record<string, any>, cacheHit: boolean): void {
   const proc = (globalThis as { process?: { versions?: { node?: string } } }).process;
   if (!proc?.versions?.node) return;
+  const level = ckanAuditLog(ctx);
+  if (level === 'off') return;
   const entry: Record<string, unknown> = {
     ts: new Date().toISOString(),
-    server: serverUrl,
+    server: level === 'full' ? serverUrl : auditServerUrl(serverUrl),
     action,
     cache_hit: cacheHit
   };
-  if (params.q !== undefined)    entry.q    = params.q;
-  if (params.fq !== undefined)   entry.fq   = params.fq;
-  if (params.sql !== undefined)  entry.sql  = String(params.sql).slice(0, 200);
-  if (params.id !== undefined)   entry.id   = params.id;
+  if (level === 'full') {
+    if (params.q !== undefined)    entry.q    = params.q;
+    if (params.fq !== undefined)   entry.fq   = params.fq;
+    if (params.sql !== undefined)  entry.sql  = String(params.sql).slice(0, 200);
+    if (params.id !== undefined)   entry.id   = params.id;
+  }
   if (params.rows !== undefined) entry.rows = params.rows;
   if (params.limit !== undefined) entry.limit = params.limit;
   stderr(JSON.stringify(entry) + '\n');
@@ -402,7 +432,7 @@ export async function makeCkanRequest<T>(
     const cached = await ctx.cache.get(cacheKey);
     if (cached !== undefined) {
       ctx.telemetry.note({ cache_hit: true });
-      auditLog(serverUrl, action, params, true);
+      auditLog(ctx, serverUrl, action, params, true);
       return cached as T;
     }
   }
@@ -463,15 +493,21 @@ export async function makeCkanRequest<T>(
       // The core skips entries over the configured maximum, as ondata did.
       await ctx.cache.set(cacheKey, result, ttl);
     }
-    auditLog(serverUrl, action, params, false);
+    auditLog(ctx, serverUrl, action, params, false);
     return result;
   }
   // Do NOT reflect the full upstream body to the caller: if the server was
   // pointed/redirected at a non-CKAN host it could carry internal detail,
   // turning blind SSRF into a return-value channel (GHSA-6f9w). Log it
   // server-side only (truncated) and return a generic, action-scoped error.
+  // The body can echo the request parameters, so `CKAN_AUDIT_LOG=minimal` keeps
+  // only the action and `off` writes nothing.
   try {
-    stderr(`[ckan] success=false action=${action}: ${JSON.stringify(decodedData).slice(0, 500)}\n`);
+    const level = ckanAuditLog(ctx);
+    if (level !== "off") {
+      const detail = level === "full" ? `: ${JSON.stringify(decodedData).slice(0, 500)}` : "";
+      stderr(`[ckan] success=false action=${action}${detail}\n`);
+    }
   } catch { /* ignore logging failures */ }
   const notCkan = describeNonCkanBody(decodedData);
   if (notCkan) {
