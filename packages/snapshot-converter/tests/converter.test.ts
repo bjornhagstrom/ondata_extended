@@ -86,7 +86,7 @@ describe("from triples to snapshot lines", () => {
     // Links filled from the other side; the link to the deprecated p9 dropped and counted.
     expect(l.get(`${V}p3`)).toMatchObject({ broader: [`${V}p2`], narrower: [`${V}p4`], related: [`${V}p2`] });
     expect(l.get(`${V}p4`)).toMatchObject({ prefLabel: { fi: "vasarat" }, broader: [`${V}p3`], example: { fi: ["kirvesmiehen vasara"] } });
-    expect(counts).toEqual({ concepts: 4, deprecated: 1, unreadable: 0, outsideScheme: 1, prefLabelFallback: 0, linksDropped: 1, xlLabels: 0, xlLabelsDropped: 0, plainLabelsDropped: 0 });
+    expect(counts).toEqual({ concepts: 4, deprecated: 1, unreadable: 0, outsideScheme: 1, prefLabelFallback: 0, linksDropped: 1, xlLabels: 0, xlLabelsDropped: 0, plainLabelsDropped: 0, noteResources: 0, noteResourcesDropped: 0 });
   });
 
   it("states what the scheme says about itself", async () => {
@@ -231,7 +231,7 @@ describe("SKOS-XL labels", () => {
       },
       { uri: `${EV}c_bf1e2c81`, prefLabel: { en: "big data", sv: "stordata" }, broader: [`${EV}4488`], inScheme: [`${EV}100141`] }
     ]);
-    expect(counts).toEqual({ concepts: 2, deprecated: 0, unreadable: 0, outsideScheme: 1, prefLabelFallback: 0, linksDropped: 0, xlLabels: 7, xlLabelsDropped: 2, plainLabelsDropped: 1 });
+    expect(counts).toEqual({ concepts: 2, deprecated: 0, unreadable: 0, outsideScheme: 1, prefLabelFallback: 0, linksDropped: 0, xlLabels: 7, xlLabelsDropped: 2, plainLabelsDropped: 1, noteResources: 0, noteResourcesDropped: 0 });
   });
 
   it("gives the same lines from the label resources alone as from both ways of stating them", async () => {
@@ -256,10 +256,11 @@ describe("SKOS-XL labels", () => {
       prefLabel: { en: "maize", es: "maíz", fr: "blé d'Inde" }, // two French preferred labels: the second becomes an alternative
       altLabel: { en: ["corn"], fr: ["maïs"] }, // "Indian corn" deprecated, xl_en_nowhere without a literal form
       hiddenLabel: { "pt-br": ["milho"] },
-      broader: [`${AG}c_1474`], inScheme: ["http://example.org/ag"]
-    }); // a definition stated as a resource (rdf:value) is not read
+      broader: [`${AG}c_1474`], inScheme: ["http://example.org/ag"],
+      definition: { en: ["A cereal."] } // stated as a resource, with its text as rdf:value
+    });
     expect(l.get(`${AG}c_1474`)).toEqual({ uri: `${AG}c_1474`, prefLabel: { en: "cereals" }, narrower: [`${AG}c_12332`], topConceptOf: ["http://example.org/ag"] });
-    expect(counts).toMatchObject({ concepts: 2, xlLabels: 7, xlLabelsDropped: 2, plainLabelsDropped: 0 });
+    expect(counts).toMatchObject({ concepts: 2, xlLabels: 7, xlLabelsDropped: 2, plainLabelsDropped: 0, noteResources: 1, noteResourcesDropped: 0 });
     const en = byUri((await collect(XL_AG, "ntriples")).build({ languages: ["en"] }).lines);
     expect(en.get(`${AG}c_12332`)).toMatchObject({ prefLabel: { en: "maize" }, altLabel: { en: ["corn"] } });
     expect(en.get(`${AG}c_12332`)!.hiddenLabel).toBeUndefined();
@@ -652,3 +653,32 @@ describe("the command line", () => {
   });
 });
 
+describe("notes stated as resources", () => {
+  const NR = "http://example.org/n/";
+  const ttl = `@prefix skos: <http://www.w3.org/2004/02/skos/core#> . @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+<${NR}d1> rdf:value "Fruit of the apple tree."@en, "Frukt av äppelträdet."@SV ; <http://purl.org/dc/terms/source> <${NR}src> .
+<${NR}a> a skos:Concept ; skos:prefLabel "apples"@en ;
+  skos:definition <${NR}d1>, "Plain definition."@en ;
+  skos:scopeNote [ rdf:value "Use for the fruit only."@en ] ;
+  skos:note <${NR}missing>, [ rdf:value "  " ] ;
+  skos:example <${NR}e1> .
+<${NR}e1> rdf:value "Plain definition."@en .
+<${NR}b> a skos:Concept ; skos:prefLabel "pears"@en ; skos:editorialNote <${NR}d1> .`;
+
+  it("reads a note resource's rdf:value, named or blank, before or after the concept, and leaves out one without text", async () => {
+    const c = new SkosCollector();
+    await readInto(c, Readable.from([ttl]), "turtle");
+    const { lines, counts } = c.build({});
+    const l = byUri(lines);
+    expect(l.get(`${NR}a`)).toEqual({
+      uri: `${NR}a`, prefLabel: { en: "apples" },
+      definition: { en: ["Fruit of the apple tree.", "Plain definition."], sv: ["Frukt av äppelträdet."] },
+      scopeNote: { en: ["Use for the fruit only."] },
+      example: { en: ["Plain definition."] }
+    });
+    // A resource named by two concepts gives its text to both; its other properties (the source) are not read.
+    expect(l.get(`${NR}b`)).toEqual({ uri: `${NR}b`, prefLabel: { en: "pears" }, editorialNote: { en: ["Fruit of the apple tree."], sv: ["Frukt av äppelträdet."] } });
+    expect(counts).toMatchObject({ concepts: 2, noteResources: 4, noteResourcesDropped: 2 });
+    expect(c.build({ languages: ["en"] }).lines.find((x) => x.uri === `${NR}a`)!.definition).toEqual({ en: ["Fruit of the apple tree.", "Plain definition."] });
+  });
+});

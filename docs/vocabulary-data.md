@@ -68,8 +68,9 @@ The converter (`npm run snapshot:convert`) reads a published SKOS file and write
 - **SKOS-XL**: a label stated as a label resource (`skosxl:prefLabel` and the others) becomes a plain label. A
   deprecated label resource is left out, and so is a plain label repeating it, unless a current label resource states
   the same text. Nothing else of a label resource is kept (its dates, types or status).
-- **Not read**: notes stated as resources (AGROVOC's definitions, for example, so its snapshot has none), collections,
-  notations and every property not named above. Of several creation or modification dates, one is kept.
+- **Notes stated as resources**: a note naming a resource (AGROVOC's definitions, for example) gets that resource's
+  `rdf:value` texts; a note resource without one is left out, and nothing else of it is kept (its source or date).
+- **Not read**: collections, notations and every property not named above. Of several creation or modification dates, one is kept.
 
 ## Skosmos
 
