@@ -1926,8 +1926,8 @@ commits from 2026-11-21 to 2026-12-10, ported with their tests (deviation D19, `
 concurrent registry calls of #611, which passed here without the shared download.
 
 From this range, `CKAN_AUDIT_LOG` (#606), the Worker's fair-use instructions (#607) and its per-IP rate limit (#609)
-were each ported in their own round (entries below). Still to do: from italianparliament-mcp `destructiveHint=false`
-(#130) and `rss_url` (#121).
+were each ported in their own round (entries below). From italianparliament-mcp, `destructiveHint=false`
+(#130) is ported (entry below); still to do: `rss_url` (#121).
 The watch baseline stays at `c3d7dc0` until they are done or dismissed.
 
 ## 2026-12-12: ondata's `CKAN_AUDIT_LOG` ported
@@ -1966,3 +1966,10 @@ the login's limiter, which keeps a login closed without it, this one fails open,
 service, and a broken binding should not take the service down. The CKAN host passes its binding, `MCP_RATE_LIMITER`
 (`namespace_id` 1003; host-services has 1001 and 1002), and ondata's text, or its own with `CKAN_RATE_LIMITED_MESSAGE`,
 which our test Worker sets for the same reason as its instructions. Other hosts are not limited until they opt in.
+
+## 2026-12-12: italianparliament-mcp's explicit `destructiveHint` ported
+
+The original's `fd77cba` (#130, v0.39.1) declares `destructiveHint: false` on every tool, since the OpenAI directory
+requires all three hints even where MCP would imply them. Ported ahead of the port's baseline `fd46810` as deviation
+P14 (`docs/parliament-port.md`): the six ported tools carry it, and both parity checks of `tools/list` allow exactly
+that field.

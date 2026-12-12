@@ -119,7 +119,7 @@ describe.runIf(originalAvailable())("parliament Worker = the original's Worker",
     expect(b).toEqual({ ...a, body: JSON.stringify(theirsBody) });
   });
 
-  it("tools/list: our six tools as the original lists them, in its order; the other 37 not served (P10)", async () => {
+  it("tools/list: our six tools as the original lists them (P14 aside), in its order; the other 37 not served (P10)", async () => {
     const { theirs, ours } = await load();
     const a = await observe(await theirs.fetch(rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }), {}));
     const b = await observeOurs(await ours.fetch(rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" }), {}));
@@ -128,7 +128,13 @@ describe.runIf(originalAvailable())("parliament Worker = the original's Worker",
     const ourTools = message(b.body).result.tools as { name: string }[];
     expect(theirTools).toHaveLength(43);
     expect(ourTools.map((t) => t.name)).toEqual(theirTools.map((t) => t.name).filter((n) => OURS.includes(n)));
-    expect(ourTools).toEqual(theirTools.filter((t) => OURS.includes(t.name)));
+    // P14: the original's fd77cba (#130) adds `destructiveHint: false` to every tool's annotations; exactly that.
+    const withHint = (t: any) => {
+      expect(t.annotations).not.toHaveProperty("destructiveHint");
+      const { title, readOnlyHint, openWorldHint } = t.annotations;
+      return { ...t, annotations: { title, readOnlyHint, destructiveHint: false, openWorldHint } };
+    };
+    expect(ourTools).toEqual(theirTools.filter((t) => OURS.includes(t.name)).map(withHint));
     // Everything around the list is the same.
     const strip = (m: any) => ({ ...m, result: { ...m.result, tools: [] } });
     expect(strip(message(b.body))).toEqual(strip(message(a.body)));
