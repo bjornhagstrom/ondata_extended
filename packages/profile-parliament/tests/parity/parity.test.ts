@@ -129,7 +129,11 @@ describe.runIf(originalAvailable() && recordings.length > 0)("parity with ondata
     const ours = await (await ourClient()).listTools();
     expect(Object.keys(ours).sort()).toEqual([...PORTED].sort());
     for (const [name, entry] of Object.entries(ours)) {
-      expect({ name, entry }).toEqual({ name, entry: theirs[name] });
+      // P14: the original's fd77cba (#130) adds `destructiveHint: false` after `readOnlyHint`; exactly that.
+      const t = theirs[name] as { annotations: Record<string, unknown> };
+      const expected = { ...t, annotations: { title: t.annotations.title, readOnlyHint: t.annotations.readOnlyHint, destructiveHint: false, openWorldHint: t.annotations.openWorldHint } };
+      expect(t.annotations).toEqual({ title: t.annotations.title, readOnlyHint: true, openWorldHint: true });
+      expect({ name, entry }).toEqual({ name, entry: expected });
     }
     // Registration order of the ported tools follows the original's.
     expect(Object.keys(ours)).toEqual(Object.keys(theirs).filter((n) => PORTED.includes(n)));

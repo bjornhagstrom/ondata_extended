@@ -75,9 +75,10 @@ export function makeHandler(tool: Tool) {
 /**
  * A ported tool as the core registers it. Ogni tool qui è una lettura: interroga gli endpoint
  * SPARQL o le pagine pubbliche di Camera e Senato e non scrive nulla da nessuna parte, `sparql`
- * incluso (accetta solo SELECT). Quindi readOnlyHint ovunque e nessun destructiveHint, che ha
- * senso solo per i tool che scrivono. `openWorldHint` perché le fonti sono servizi esterni: i
- * risultati cambiano nel tempo e possono non rispondere.
+ * incluso (accetta solo SELECT). Quindi readOnlyHint ovunque e destructiveHint esplicito a false:
+ * il directory OpenAI rifiuta i tool che non dichiarano tutti e tre i valori, anche dove MCP li
+ * darebbe per impliciti (the original's fd77cba, #130, P14). `openWorldHint` perché le fonti sono
+ * servizi esterni: i risultati cambiano nel tempo e possono non rispondere.
  */
 export function toToolSpec(tool: Tool): ToolSpec {
   return {
@@ -90,6 +91,7 @@ export function toToolSpec(tool: Tool): ToolSpec {
     annotations: {
       title: tool.title,
       readOnlyHint: true,
+      destructiveHint: false,
       openWorldHint: true,
     },
     handler: makeHandler(tool),
