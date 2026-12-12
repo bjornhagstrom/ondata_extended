@@ -1973,3 +1973,13 @@ The original's `fd77cba` (#130, v0.39.1) declares `destructiveHint: false` on ev
 requires all three hints even where MCP would imply them. Ported ahead of the port's baseline `fd46810` as deviation
 P14 (`docs/parliament-port.md`): the six ported tools carry it, and both parity checks of `tools/list` allow exactly
 that field.
+
+## 2026-12-12: italianparliament-mcp's Camera feed (`rss_url`) ported
+
+The original's `a8384ff` (#121, #122, v0.39.0) gives a Camera act's `bill-progress` rows the Senato RSS feed of its
+C.<n> phase, found with one short Senato query (10 s, one attempt), empty when the lookup fails. Ported ahead of the
+port's baseline `fd46810` as deviation P15 (`docs/parliament-port.md`), with the original's lookup tests and one test
+of our own that the rows carry the feed. The parity recordings were made at `fd46810`, before the lookup existed, so
+our side may send exactly that one unrecorded request per call; the lookup then fails and the observation must equal
+the original's. Re-recording at a newer commit would replace this exception when the port's baseline moves. The
+`documents` half of #121 waits for that tool's round.

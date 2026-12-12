@@ -104,3 +104,19 @@ export function unusedExchanges(exchanges: RecordedExchange[], replayedKeys: str
   for (const k of replayedKeys) left.set(k, (left.get(k) ?? 0) - 1);
   return [...left].filter(([, n]) => n > 0).map(([k, n]) => `NOT CALLED (${n}x): ${k}`);
 }
+
+/**
+ * P15: the Camera feed lookup of the original's a8384ff (#121), a Senato query made after the recordings at fd46810.
+ * Our side may miss exactly this request (a recorded case holds no answer for it, so the lookup fails and `rss_url`
+ * stays empty, as in the recording), at most once per call. Returns the other misses.
+ */
+export function withoutCameraRssLookup(misses: string[]): string[] {
+  const isLookup = (m: string) => {
+    if (!m.startsWith("NOT RECORDED: ")) return false;
+    const text = decodeURIComponent(m.replace(/\+/g, " "));
+    return text.includes("dati.senato.it") && text.includes("osr:numeroFase ?nf ; osr:ramo ?r") && /STR\(\?r\) = "C"\)\s*\}\s*LIMIT 2/.test(text);
+  };
+  const lookups = misses.filter(isLookup);
+  if (lookups.length > 1) return misses;
+  return misses.filter((m) => !isLookup(m));
+}

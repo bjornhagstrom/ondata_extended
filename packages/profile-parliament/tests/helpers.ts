@@ -15,7 +15,7 @@ import type { EngineContext } from "@ondata-extended/profile-contract";
 import { __setDnsResolverForTests, createEngine } from "@ondata-extended/core";
 import { createParliamentProfile } from "../src/index.js";
 import { __resetCurrentLegislatureForTests } from "../src/core/current-legislature.js";
-import { replayingFetch, unusedExchanges, type RecordedExchange } from "./parity/replay.js";
+import { replayingFetch, unusedExchanges, withoutCameraRssLookup, type RecordedExchange } from "./parity/replay.js";
 
 export function recordedExchanges(caseId: string): RecordedExchange[] {
   const rec = JSON.parse(gunzipSync(readFileSync(join(import.meta.dirname, "parity", "recorded", `${caseId}.json.gz`))).toString("utf8")) as { exchanges: RecordedExchange[] };
@@ -41,7 +41,8 @@ export async function withRecording<T>(caseId: string, fn: (ctx: EngineContext) 
   globalThis.fetch = replayingFetch(exchanges, misses, keys);
   try {
     const out = await fn(testContext());
-    expect([...misses, ...unusedExchanges(exchanges, keys)]).toEqual([]);
+    // P15: the Camera feed lookup, made after these recordings, may be the one request not recorded.
+    expect([...withoutCameraRssLookup(misses), ...unusedExchanges(exchanges, keys)]).toEqual([]);
     return out;
   } finally {
     globalThis.fetch = realFetch;

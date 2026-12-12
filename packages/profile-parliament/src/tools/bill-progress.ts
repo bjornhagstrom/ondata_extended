@@ -5,6 +5,8 @@
  * `cameraIterTimeline`, `cameraLawFromSenato`, `navetteVariants`, `currentLegislature`).
  * `withSenatoLaw` takes its lookup as a required argument (the original defaulted it to
  * `senatoLawByUri`, which now needs the context); the caller passes `(uris) => senatoLawByUri(ctx, uris)`.
+ * Ported ahead: `cameraSenatoRssUrl` and the Camera rows' `rss_url` of the original's a8384ff (#121, P15),
+ * with the context as first argument.
  */
 
 import { z } from "zod";
@@ -560,6 +562,15 @@ OFFSET ${opts.offset ?? 0}`;
   if (rows.length === 0 && opts.emptyHint) {
     return { rows, columns: cols, hint: opts.emptyHint };
   }
+  // Il Senato tiene una scheda (con feed RSS dell'iter) anche per gli atti
+  // Camera, dalla presentazione: è la fase C.<n> del repertorio (#121). Il feed
+  // copre ogni passaggio dell'atto, anche quelli che la timeline OCD non ha
+  // ancora (su C.2715 il voto finale del 1/12/2026 c'era, la timeline era
+  // ferma al 19/10). Lookup fallito o assente → rss_url vuoto.
+  if (rows.length > 0 && parsed) {
+    const rss = await cameraSenatoRssUrl(ctx, parsed.legislature, parsed.id);
+    for (const r of rows) r.rss_url = rss;
+  }
 
   // Aggancio alla navetta. La lettura successiva di un atto tornato dall'altro
   // ramo NON vive sull'atto di partenza ma su un atto variante (C.703 →
@@ -588,6 +599,37 @@ OFFSET ${opts.offset ?? 0}`;
     return { rows, columns: cols, notice: lawNotice ? `${lawNotice} ${notice}` : notice };
   }
   return lawNotice ? { rows, columns: cols, notice: lawNotice } : { rows, columns: cols };
+}
+
+/**
+ * Feed RSS Senato dell'iter di un atto Camera: la scheda della fase C.<id>
+ * (numero esatto, variante compresa) nel repertorio Senato. Stringa vuota se
+ * la fase non c'è, è ambigua o la query non riesce.
+ *
+ * Lookup facoltativo: timeout breve e un solo tentativo, così un Senato lento
+ * non trattiene la timeline Camera già pronta (default: 5 × 60 s) e non si
+ * aggiungono richieste al volume su cui il Senato blocca l'IP.
+ */
+export const CAMERA_RSS_LOOKUP_OPTS = { timeoutMs: 10_000, maxRetries: 1 };
+
+export async function cameraSenatoRssUrl(
+  ctx: EngineContext,
+  legislature: string,
+  id: string,
+  query_: typeof snQuery = snQuery,
+): Promise<string> {
+  const query = `${OSR_PREFIXES}
+SELECT ?a WHERE {
+  ?a osr:numeroFase ?nf ; osr:ramo ?r ; osr:legislatura ${legislature} .
+  FILTER(STR(?nf) = "${id}" && STR(?r) = "C")
+}
+LIMIT 2`;
+  try {
+    const raw = flattenBindings(await query_(ctx, query, CAMERA_RSS_LOOKUP_OPTS));
+    return raw.length === 1 ? ddlRssUrl(raw[0].a, legislature) : "";
+  } catch {
+    return "";
+  }
 }
 
 /**

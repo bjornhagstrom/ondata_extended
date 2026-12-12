@@ -18,7 +18,7 @@ import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import type { ParityCase } from "./cases.js";
 import { PARLIAMENT_COMMIT, originalAvailable, originalClient, type McpCaller, type Observed } from "./original.js";
-import { replayingFetch, unusedExchanges, type RecordedExchange } from "./replay.js";
+import { replayingFetch, unusedExchanges, withoutCameraRssLookup, type RecordedExchange } from "./replay.js";
 import { ourClient } from "./ours.js";
 
 const DIR = join(import.meta.dirname, "recorded");
@@ -145,7 +145,8 @@ describe.runIf(originalAvailable() && recordings.length > 0)("parity with ondata
         vi.resetModules();
         const ours = await ourClient();
         const { output, misses } = await replay(rec, ours);
-        expect(misses).toEqual([]);
+        // P15: our side may also send the Camera feed lookup, which the recording does not hold; the rest is equal.
+        expect(withoutCameraRssLookup(misses)).toEqual([]);
         const deviation = DEVIATIONS[rec.case.id];
         if (deviation) deviation.check(output, rec.output);
         else expect(output).toEqual(rec.output);
