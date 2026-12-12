@@ -1942,3 +1942,11 @@ so the value is read on every call as in ondata. The audit line is written only 
 (`process.versions.node`), as in ondata, and both lines follow the setting wherever they are written; on the Worker
 it comes from its bindings (none set, so `full`). Whether the Worker's runtime writes them is not checked here.
 12 ondata tests ported.
+
+## 2026-12-12: ondata's fair-use instructions on the hosted Worker ported
+
+ondata `7884ccc` (#607): the public Worker sends a fair-use text as MCP server instructions at initialize; stdio and
+Node HTTP send none (deviation D21, `docs/test-parity.md`). The text is ondata's, byte for byte, in `host-ckan`
+(deployment text belongs to the host, not the profile). As with the Worker's service headers and demo notice, ondata's
+text is the default and a deployment can set its own, here with `CKAN_HOSTED_INSTRUCTIONS`. Our test Worker keeps the
+default, as it keeps ondata's headers.

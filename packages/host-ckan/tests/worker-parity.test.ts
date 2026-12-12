@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { ONDATA_REPO, ondataAvailable } from "../../profile-ckan/tests/parity/ondata.js";
-import { SERVER_VERSION } from "../src/server.js";
+import { HOSTED_ENDPOINT_INSTRUCTIONS, SERVER_VERSION } from "../src/server.js";
 
 /**
  * D13: the deployment reports its own version where ondata reports 0.4.138 (`/health`, and the
@@ -65,6 +65,12 @@ describe.runIf(ondataAvailable())("CKAN Worker = ondata's Worker", () => {
       const a = await observe(await onFetchPath(() => theirs.fetch(make(), {})));
       const b = await observe(await ours.fetch(make(), {}));
       if (label === "GET /health" || label === "POST /mcp initialize") b.body = ourVersionAsTheirs(b.body, a.body);
+      // D21: ours sends ondata's fair-use instructions of 7884ccc (#607), which 09e8cdc did not have; exactly that field.
+      if (label === "POST /mcp initialize") {
+        const field = `,"instructions":${JSON.stringify(HOSTED_ENDPOINT_INSTRUCTIONS)}`;
+        expect(b.body).toContain(field);
+        b.body = b.body.replace(field, "");
+      }
       expect(b).toEqual(a);
     });
   }
