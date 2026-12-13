@@ -9,10 +9,12 @@
  *   (a URI or a blank node) whose `skosxl:literalForm` is the text, read when the data is built, as the label's triples
  *   may come before or after the concept's; a deprecated label resource (`owl:deprecated true`) is left out, and so is
  *   a plain label of the same concept that repeats it (EuroVoc states each label both ways, its ended ones too);
+ * - notes stated as resources too: a note property naming a URI or a blank node whose `rdf:value` is the text (AGROVOC
+ *   states its definitions so), read when the data is built, as for SKOS-XL labels;
  * - broader, narrower, related, the five mapping properties, `topConceptOf` and `inScheme` as URI lists;
  * - `created` and `modified` from Dublin Core terms.
- * What it leaves out: blank nodes as concepts, notes stated as resources (`rdf:value`), collections, and every other
- * property, the label resources' own included.
+ * What it leaves out: blank nodes as concepts, collections, and every other property, the label and note resources'
+ * own included (a note resource's source or date).
  */
 
 export const SKOS = "http://www.w3.org/2004/02/skos/core#";
@@ -24,6 +26,7 @@ const DCT = "http://purl.org/dc/terms/";
 const DC = "http://purl.org/dc/elements/1.1/";
 const RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label";
 const CC_LICENSE = "http://creativecommons.org/ns#license";
+const RDF_VALUE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#value";
 
 const LABELS = ["prefLabel", "altLabel", "hiddenLabel"] as const;
 const NOTES = ["definition", "scopeNote", "note", "example", "historyNote", "editorialNote", "changeNote"] as const;
@@ -54,6 +57,8 @@ interface Gathered {
   modified?: string;
   /** SKOS-XL label resources by property (prefLabel, altLabel, hiddenLabel), by key (see `nodeKey`). */
   xl?: Map<string, Set<string>>;
+  /** Note resources by property (definition, scopeNote, ...), by key (see `nodeKey`). */
+  noteRefs?: Map<string, Set<string>>;
 }
 
 /**
@@ -99,6 +104,10 @@ export interface BuildResult {
     xlLabelsDropped: number;
     /** Plain labels left out because they repeat a deprecated SKOS-XL label of the same concept (property, language, text). */
     plainLabelsDropped: number;
+    /** Notes read from a note resource's `rdf:value`, on any subject (concepts left out included). */
+    noteResources: number;
+    /** Note resources with no `rdf:value` text in the data, left out. */
+    noteResourcesDropped: number;
   };
 }
 
@@ -112,7 +121,9 @@ export class SkosCollector {
   private readonly xlLabels = new Map<string, XlForms>();
   /** Blank label resources marked deprecated (a named one is marked as a subject). */
   private readonly xlDeprecated = new Set<string>();
-  private xlCounts?: { xlLabels: number; xlLabelsDropped: number; plainLabelsDropped: number };
+  /** `rdf:value` texts by key (see `nodeKey`), flat as `XlForms`; emptied once given to the notes that name them. */
+  private readonly noteValues = new Map<string, XlForms>();
+  private xlCounts?: { xlLabels: number; xlLabelsDropped: number; plainLabelsDropped: number; noteResources: number; noteResourcesDropped: number };
 
   private get(uri: string): Gathered {
     let g = this.subjects.get(uri);
@@ -123,9 +134,9 @@ export class SkosCollector {
     return g;
   }
 
-  /** One triple. Only named subjects count, except a SKOS-XL label resource, which may be a blank node. */
+  /** One triple. Only named subjects count, except a SKOS-XL label resource or a note resource, which may be blank nodes. */
   add(subject: Term, predicate: Term, object: Term): void {
-    // SKOS-XL labels are matched once, by the first build; a triple added later could not be.
+    // SKOS-XL labels and note resources are matched once, by the first build; a triple added later could not be.
     if (this.xlCounts) throw new Error("The data was already built; add every triple before building");
     if (predicate.termType !== "NamedNode") return;
     const p = predicate.value;
@@ -138,6 +149,17 @@ export class SkosCollector {
         const form = [copy((object.language ?? "").toLowerCase()), copy(object.value)];
         if (forms) forms.push(...form);
         else this.xlLabels.set(key, form);
+      }
+      return;
+    }
+    // A note resource's text; on any subject, as the note's triples may come before or after the concept's.
+    if (p === RDF_VALUE && literal) {
+      const key = nodeKey(subject);
+      if (key !== undefined && object.value.trim()) {
+        const forms = this.noteValues.get(key);
+        const form = [copy((object.language ?? "").toLowerCase()), copy(object.value)];
+        if (forms) forms.push(...form);
+        else this.noteValues.set(key, form);
       }
       return;
     }
@@ -170,6 +192,15 @@ export class SkosCollector {
       const local = p.slice(SKOS.length);
       if (literal && ((LABELS as readonly string[]).includes(local) || (NOTES as readonly string[]).includes(local))) {
         this.text(s, local, object.language ?? "", object.value);
+      } else if ((NOTES as readonly string[]).includes(local) && (named || object.termType === "BlankNode")) {
+        const key = nodeKey(object);
+        if (key !== undefined) {
+          const g = this.get(s);
+          const refs = (g.noteRefs ??= new Map());
+          let set = refs.get(local);
+          if (!set) refs.set(local, (set = new Set()));
+          set.add(key);
+        }
       } else if (named && ((LINKS as readonly string[]).includes(local) || (MAPPINGS as readonly string[]).includes(local) || local === "inScheme" || local === "topConceptOf")) {
         this.link(s, local, object.value);
       } else if (named && local === "hasTopConcept") {
@@ -233,12 +264,27 @@ export class SkosCollector {
   }
 
   /**
-   * Gives each subject the texts of its SKOS-XL labels, as if they were plain labels, once: then the label resources
-   * are let go, as a large vocabulary has more of them than concepts (AGROVOC: 1.27 million).
+   * Gives each subject the texts of its note resources and then of its SKOS-XL labels, as if they were plain notes and
+   * labels, once: then the resources are let go, as a large vocabulary has more of them than concepts (AGROVOC: 1.27
+   * million label resources).
    */
-  private resolveXl(): { xlLabels: number; xlLabelsDropped: number; plainLabelsDropped: number } {
+  private resolveXl(): { xlLabels: number; xlLabelsDropped: number; plainLabelsDropped: number; noteResources: number; noteResourcesDropped: number } {
     if (this.xlCounts) return this.xlCounts;
-    const counts = { xlLabels: 0, xlLabelsDropped: 0, plainLabelsDropped: 0 };
+    const counts = { xlLabels: 0, xlLabelsDropped: 0, plainLabelsDropped: 0, noteResources: 0, noteResourcesDropped: 0 };
+    // Note resources first: their texts join the plain notes, which nothing below removes.
+    for (const [s, g] of this.subjects) {
+      if (!g.noteRefs) continue;
+      for (const [local, keys] of g.noteRefs) {
+        for (const key of keys) {
+          const forms = this.noteValues.get(key);
+          if (!forms?.length) { counts.noteResourcesDropped++; continue; }
+          counts.noteResources++;
+          for (let i = 0; i < forms.length; i += 2) this.text(s, local, forms[i], forms[i + 1]);
+        }
+      }
+      delete g.noteRefs;
+    }
+    this.noteValues.clear();
     for (const [s, g] of this.subjects) {
       if (!g.xl) continue;
       const current: [string, XlForms][] = [];
@@ -398,8 +444,8 @@ export class SkosCollector {
 }
 
 /**
- * A label resource's key: its URI, or `_:` and a blank node's label (unique within one parse, and a run reads one file).
- * A named node whose IRI starts with `_:` (a relative IRI left as it was) is no label resource, so the two cannot meet.
+ * A label or note resource's key: its URI, or `_:` and a blank node's label (unique within one parse, and a run reads one file).
+ * A named node whose IRI starts with `_:` (a relative IRI left as it was) is no such resource, so the two cannot meet.
  */
 function nodeKey(t: Term): string | undefined {
   if (t.termType === "NamedNode") return t.value.startsWith("_:") ? undefined : copy(t.value);

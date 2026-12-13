@@ -2017,3 +2017,23 @@ only when it is cut (over the character limit, 50,000 by default) inside a block
 `wrapUntrusted` fences (`vocab_get_concept`, `vocab_random_concept`), are the likeliest place; the Markdown then has a
 closing fence before the marker, and nothing else changes. `truncateText`, the cut without a trailer, is ondata's and
 unchanged, so CKAN answers stay as ondata's.
+
+## 2026-12-13: The snapshot converter reads notes stated as resources
+
+- **Why**: AGROVOC states its definitions as a resource with the text as `rdf:value` (`skos:definition <xDef_…>`,
+  `<xDef_…> rdf:value "…"@en`), and the converter read only literal notes, so AGROVOC's snapshot had none of its
+  26,810 definitions (entry "The snapshot converter reads SKOS-XL labels", "Not done").
+- **Decision**: a SKOS note property (`definition`, `scopeNote`, `note`, `example`, `historyNote`, `editorialNote`,
+  `changeNote`) whose object is a URI or a blank node gets that resource's `rdf:value` literals, matched when the data
+  is built, as SKOS-XL labels are, since the resource may come before or after the concept. A resource named by two
+  concepts gives its text to both. One without `rdf:value` text is left out and counted; nothing else of a note
+  resource is kept (its source or date). The meta file counts `noteResources` and `noteResourcesDropped`.
+- **Before/after** (rule 8): a file with literal notes only gives the same lines as before (the tests' samples,
+  unchanged apart from the new counts); a file with note resources gains those notes and nothing else changes. Not
+  checked on the real EuroVoc, YSO or UNESCO files (not kept). The converter's version string is unchanged: a run
+  against an unchanged source (304) keeps the old snapshot until `--force`, as in the two entries above, so AGROVOC's
+  definitions need a run with `--force`.
+- **Not done**: the SPARQL adapter still reads literal notes only, so AGROVOC's concepts have no definitions over
+  SPARQL; AGROVOC's full file was not converted again for this change.
+- **Tests**: converter.test.ts (47): the AGROVOC-shaped sample's definition now read, and a Turtle sample with named and
+  blank note resources, before and after the concept, one shared by two concepts, two without text, and `--lang`.
