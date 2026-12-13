@@ -1656,13 +1656,16 @@ carries `skos:hiddenLabel`).
   concept): those labels move from `altLabels` to `hiddenLabels`, so the Markdown no longer shows them. Search is
   TemaTres's own and unchanged.
 - **Limit**: TemaTres 4.0 (released 2026-12-08; from its commit 62d85b9) returns `relation_code` and `lang` empty from
-  `fetchDirectTerms`, so on 4.0 hidden terms still show as alternative labels until the field is back; nothing else
-  can tell them apart through that task. 3.6.2 and earlier return them. Found by the tematres-test session.
+  `fetchDirectTerms`, so on 4.0 hidden terms still show as alternative labels; nothing else can tell them apart
+  through that task. 3.6.2 and earlier return them, and so do 4.0.1 (pre-release, tag `v4.0.01`, 2026-12-11) and
+  4.0.2, which carry TemaTres #154 (`058bca6`), so there an `H` row reaches `hiddenLabels` with no change here. Svada
+  runs master `79cf99d`, which returns the fields (checked live by the tematres-test session on 2026-12-12; our smoke
+  against it passed 12/12, though no smoke case has a hidden term). Found by the tematres-test session.
 - **Not done**: an installation that sets `HIDDEN_EQ` to other codes would need a per-instance declaration (as for
   note types); no known instance does. Live search may still name a hidden term as the matched label.
 - **Test**: profile.test.ts, a synthetic `fetchDirectTerms` answer with code null, `H`, empty, `h` and ` H`. No
-  recorded answer has a hidden term (Svada's recordings have none, and master returns the code empty), so the shape
-  of an `H` row is taken from TemaTres's source, not from a recording.
+  recorded answer has a hidden term (Svada's recordings have none, and master returned the code empty when this was
+  written), so the shape of an `H` row is taken from TemaTres's source, not from a recording.
 
 ## 2026-12-08: A snapshot refresh never holds the old and the new copy at once
 
