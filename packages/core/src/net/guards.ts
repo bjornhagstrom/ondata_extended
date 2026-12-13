@@ -248,7 +248,8 @@ export async function assertHostnameResolvesSafe(
 
   let addresses: ResolvedAddress[];
   try {
-    addresses = await lookup(hostname);
+    // URL.hostname keeps an IPv6 literal's brackets; the resolver takes the bare address.
+    addresses = await lookup(stripBrackets(hostname));
   } catch {
     throw new DnsResolutionError(hostname);
   }

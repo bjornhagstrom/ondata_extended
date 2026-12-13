@@ -20,6 +20,7 @@ import {
   TransportError,
   UpstreamRateLimiter,
   __setDnsResolverForTests,
+  buildCacheKey,
   type HttpClientSettings,
   type NetPolicy
 } from "../src/index.js";
@@ -511,6 +512,67 @@ describe("HttpClient redirects (stubbed fetch)", () => {
     expect(error).toBeInstanceOf(SsrfGuardError);
     expect(error.message).toContain("APP_PRIVATE_HOSTS");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe("cache key", () => {
+    const CACHE = { cache: { ttlSeconds: 60 } };
+
+    it("does not serve a strict call what a private-allowing call fetched", async () => {
+      __setDnsResolverForTests(async () => [{ address: "10.0.0.5", family: 4 }]);
+      const fetchMock = vi.fn(async () => new Response("inside", { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const client = new HttpClient(settings({ cache: new MemoryLruCache(10), policy: policy({ privateHosts: ["internal.example"] }) }));
+      expect((await client.request("https://internal.example/data", {}, { ...PRIVATE, ...CACHE })).text).toBe("inside");
+      await expect(client.request("https://internal.example/data", {}, CACHE)).rejects.toThrow("private/internal");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not serve an HTTPS-only call what followed an HTTP redirect", async () => {
+      __setDnsResolverForTests(async () => [{ address: "93.184.216.34", family: 4 }]);
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => String(url).startsWith("https:") ? redirectTo("http://plain.example/") : new Response("plain", { status: 200 })));
+      const client = new HttpClient(settings({ cache: new MemoryLruCache(10) }));
+      expect((await client.request("https://public.example/x", {}, CACHE)).text).toBe("plain");
+      await expect(client.request("https://public.example/x", {}, { ...CACHE, httpsOnly: true })).rejects.toThrow("non-HTTPS");
+    });
+
+    it("does not serve a call that follows no redirect what followed one, nor one user agent what another got", async () => {
+      __setDnsResolverForTests(async () => [{ address: "93.184.216.34", family: 4 }]);
+      const fetchMock = vi.fn(async (url: string) => String(url).endsWith("/x") ? redirectTo("https://public.example/y") : new Response("moved", { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const client = new HttpClient(settings({ cache: new MemoryLruCache(10) }));
+      expect((await client.request("https://public.example/x", {}, CACHE)).text).toBe("moved");
+      await expect(client.request("https://public.example/x", {}, { ...CACHE, maxHops: 0 })).rejects.toThrow("Too many redirects");
+      expect((await client.request("https://public.example/x", {}, { ...CACHE, userAgent: "browser" })).fromCache).toBe(true);
+      expect((await client.request("https://public.example/x", {}, { ...CACHE, userAgent: "honest" })).fromCache).toBe(false);
+      expect((await client.request("https://public.example/x", {}, { ...CACHE, userAgent: { fixed: "Other" } })).fromCache).toBe(false);
+    });
+
+    it("keys on the request headers, on whether credentials were sent, not on their value", async () => {
+      __setDnsResolverForTests(async () => [{ address: "93.184.216.34", family: 4 }]);
+      const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const client = new HttpClient(settings({ cache: new MemoryLruCache(10) }));
+      const call = (headers: Record<string, string>) => client.request("https://public.example/x", { headers }, CACHE);
+      expect((await call({ accept: "application/json" })).fromCache).toBe(false);
+      expect((await call({ Accept: "application/json" })).fromCache).toBe(true);
+      expect((await call({ accept: "text/turtle" })).fromCache).toBe(false);
+      expect((await call({ accept: "text/turtle", authorization: "Bearer one" })).fromCache).toBe(false);
+      expect((await call({ accept: "text/turtle", authorization: "Bearer two" })).fromCache).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    });
+
+    it("keeps the key of a plain call as it was", async () => {
+      __setDnsResolverForTests(async () => { throw new Error("ENOTFOUND"); });
+      const keys: string[] = [];
+      const cache = { get: async (k: string) => { keys.push(k); return undefined; }, set: async () => undefined };
+      const client = new HttpClient(settings({ cache }));
+      await client.request("https://public.example/x", {}, CACHE).catch(() => undefined);
+      await client.request("https://public.example/x", { method: "POST", body: "q" }, { cache: { ttlSeconds: 60, key: ["k"] } }).catch(() => undefined);
+      expect(keys).toEqual([
+        await buildCacheKey(["GET", "https://public.example/x", null, null]),
+        await buildCacheKey(["POST", "https://public.example/x", "q", ["k"]])
+      ]);
+    });
   });
 
   it("refuses a hop whose hostname resolves to an internal address", async () => {

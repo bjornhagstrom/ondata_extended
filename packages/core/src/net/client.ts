@@ -337,6 +337,31 @@ function isRetryCandidate(result: HttpResponse): boolean {
   }
 }
 
+/**
+ * What besides the URL and body can change an answer or the checks it passed: the request headers, the user agent
+ * and the guard options. A strict call must not be served what a private-allowing call fetched, nor an HTTPS-only or
+ * no-redirect call what followed a redirect. The values of the standard credential headers stay out of the key (a
+ * hash of a secret is still derived from it); that a call carried them is in it. A secret in another header would
+ * go into the key: the contract says not to send one on a cached call. Empty for a plain call, so its key is unchanged.
+ */
+function cacheVariant(init: RequestInit, opts: FetchOptions): unknown[] {
+  const headers: [string, string][] = [];
+  let credentialed = false;
+  new Headers(init.headers).forEach((value, name) => {
+    if (CREDENTIAL_HEADERS.includes(name)) credentialed = true;
+    else headers.push([name, value]);
+  });
+  headers.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const variant: Record<string, unknown> = {};
+  if (headers.length > 0) variant.headers = headers;
+  if (credentialed) variant.credentialed = true;
+  if (opts.allowPrivateHosts === true) variant.allowPrivateHosts = true;
+  if (opts.httpsOnly === true) variant.httpsOnly = true;
+  if (opts.maxHops !== undefined) variant.maxHops = opts.maxHops;
+  if (opts.userAgent !== undefined && opts.userAgent !== "browser") variant.userAgent = opts.userAgent;
+  return Object.keys(variant).length > 0 ? [variant] : [];
+}
+
 type CachedBody = { status: number; statusText: string; headers: Record<string, string>; text: string; url: string };
 
 export class HttpClient {
@@ -361,7 +386,7 @@ export class HttpClient {
     // A lower body cap is part of the key: an answer cached under a larger one may exceed it.
     const own = ownBodyCap(s, opts);
     const capKey = own !== undefined ? [own] : [];
-    const cacheKey = cache ? await buildCacheKey([method, url, body, opts.cache?.key ?? null, ...capKey]) : "";
+    const cacheKey = cache ? await buildCacheKey([method, url, body, opts.cache?.key ?? null, ...capKey, ...cacheVariant(init, opts)]) : "";
 
     if (cache) {
       const hit = (await cache.get(cacheKey)) as CachedBody | undefined;

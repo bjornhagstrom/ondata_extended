@@ -78,9 +78,10 @@ const SIGNING_SECRET = /^[A-Za-z0-9_-]{32,256}$/;
 const CODE_SECONDS = 120;
 const DEFAULT_ACCESS_SECONDS = 3600;
 const DEFAULT_REFRESH_IDLE_SECONDS = 90 * 24 * 3600;
-const MAX_FORM = 16_384;
 const MAX_PASSWORD = 1024;
 const MAX_TOKEN = 16_384;
+// A token request carries a code and the client id the code holds, each up to MAX_TOKEN, and a redirect address.
+const MAX_FORM = 2 * MAX_TOKEN + 4096;
 // Small enough that a client id holding all its addresses, and a code holding that id, stay under MAX_TOKEN.
 const MAX_REDIRECT_URIS = 10;
 const MAX_URI = 512;
@@ -231,9 +232,15 @@ export async function hasAccess(request: Request, keys: LoginKeys): Promise<{ ok
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/**
+ * An address's size as the client id and the code store it: UTF-8 bytes of its JSON string, so that ten addresses of
+ * any characters still fit under MAX_TOKEN (UTF-16 units let a non-ASCII address take three times the room).
+ */
+const uriBytes = (uri: string): number => enc.encode(JSON.stringify(uri)).length - 2;
+
 /** A redirect address a client may register: HTTPS, or HTTP to this machine (a command-line client), no fragment. */
 function allowedRedirect(uri: unknown, hosts: readonly string[] | undefined): uri is string {
-  if (typeof uri !== "string" || uri.length > MAX_URI) return false;
+  if (typeof uri !== "string" || uriBytes(uri) > MAX_URI) return false;
   let u: URL;
   try {
     u = new URL(uri);
@@ -252,6 +259,9 @@ function allowedRedirect(uri: unknown, hosts: readonly string[] | undefined): ur
  */
 function registeredRedirect(uri: string, registered: readonly unknown[]): boolean {
   if (registered.includes(uri)) return true;
+  // The address goes into the code: no longer than a registered one with a port added (":65535"), so the code stays
+  // under MAX_TOKEN. A loopback address is matched by its parts, so its text is not bounded by the match alone.
+  if (uriBytes(uri) > MAX_URI + 6) return false;
   let u: URL;
   try {
     u = new URL(uri);

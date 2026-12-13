@@ -65,7 +65,11 @@ export interface FetchOptions {
   /** Take a rate token for the hostname before the request. Default true. */
   rateLimit?: boolean;
   /**
-   * Cache successful (2xx) bodies for this many seconds, keyed by method, URL, body and `key`. `accept`, when given,
+   * Cache successful (2xx) bodies for this many seconds, keyed by method, URL, body, `key`, the request headers, the
+   * user agent and the guard options (`allowPrivateHosts`, `httpsOnly`, `maxHops`). Credential headers
+   * (`Authorization`, `Proxy-Authorization`, `Cookie`) count only as present or absent, not by value: a call whose
+   * answer depends on which credential it sends needs its own non-secret `key` part, and a secret in any other header
+   * should not be sent on a cached call. `accept`, when given,
    * must also return true for the answer to be cached (an answer the caller cannot use, such as a 200 carrying an error
    * page, then does not stand for the whole TTL); if it throws, the answer is not cached. Default: every 2xx.
    */
