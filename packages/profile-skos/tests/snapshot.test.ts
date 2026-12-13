@@ -435,11 +435,62 @@ describe("keeping the snapshot current", () => {
     await call(c, "vocab_search_concepts", { query: "universal" });
     expect(liveRequests()).toHaveLength(2);
     expect(dumpRequests()).toHaveLength(1);
-    // Once the wait has passed, a call starts a new load instead of joining the dead one.
+    // A load still running after the wait counts as a failure (review 2026-12-13): the calls after it neither wait
+    // nor start another load until the minute has passed, however often they come.
     hang = false;
-    now += 51;
+    for (let i = 0; i < 3; i++) {
+      now += 51;
+      const started = performance.now();
+      await call(c, "vocab_search_concepts", { query: "universal" });
+      expect(performance.now() - started).toBeLessThan(45);
+    }
+    expect(dumpRequests()).toHaveLength(1);
+    expect(liveRequests()).toHaveLength(5);
+    // After the minute, a call starts a new load instead of joining the dead one.
+    now += RETRY_AFTER_FAILURE_MS;
     expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
     expect(dumpRequests()).toHaveLength(2);
+  });
+
+  it("with a copy, a revalidation still running after the wait keeps the copy without waiting again", async () => {
+    __setLoadWaitForTests(50);
+    const c = await client();
+    await ok(c, "vocab_search_concepts", { query: "universal" }); // the copy is loaded
+    const fetchStub = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === DUMP) { requested.push({ url, headers: new Headers(init?.headers) }); return new Promise<Response>(() => {}); }
+      return fetchStub(input, init);
+    }));
+    now += REVALIDATE_MS;
+    expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
+    for (let i = 0; i < 3; i++) {
+      now += 51;
+      const started = performance.now();
+      expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
+      expect(performance.now() - started).toBeLessThan(45);
+    }
+    expect(dumpRequests()).toHaveLength(2);
+    expect(liveRequests()).toHaveLength(0);
+  });
+
+  it("a call joining a load waits only for what is left of the load's wait", async () => {
+    __setLoadWaitForTests(200);
+    const fetchStub = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === DUMP) { requested.push({ url, headers: new Headers(init?.headers) }); return new Promise<Response>(() => {}); }
+      return fetchStub(input, init);
+    }));
+    const c = await client();
+    const first = call(c, "vocab_search_concepts", { query: "universal" });
+    while (dumpRequests().length === 0) await new Promise((r) => setTimeout(r, 1)); // the first load has started
+    now += 150; // the second call comes 150 ms into the first one's wait of 200 ms
+    const started = performance.now();
+    await call(c, "vocab_search_concepts", { query: "universal" });
+    expect(performance.now() - started).toBeLessThan(150);
+    await first;
+    expect(dumpRequests()).toHaveLength(1);
   });
 
   it("lets go of the old copy before it reads a changed file", async () => {
@@ -475,7 +526,7 @@ describe("keeping the snapshot current", () => {
     }));
     const c = await client();
     await call(c, "vocab_search_concepts", { query: "universal" }); // the first load hangs; the live service answers
-    now += 51;
+    now += RETRY_AFTER_FAILURE_MS; // a load still running after the wait counts as a failure for a minute
     await ok(c, "vocab_search_concepts", { query: "universal" }); // a second load reads the file
     expect(__hasCopyForTests(DUMP)).toBe(true);
     // The first load now settles with an error page served as 200: it must not drop the newer copy.

@@ -2069,3 +2069,18 @@ to the platform's request limit (about 100 MB on Cloudflare) in an isolate of 12
   body of 100 MB with and without a declared length, a form within the cap read, a registration with its length
   stated). Each check fails a test when removed or weakened (declared-length check, running total, joining, the log
   line's capped read); the cancels are not observed by a test (memory is bounded by the caps without them).
+
+## 2026-12-13: A snapshot load still running after the wait counts as a failure
+
+An external review (Antigravity, 2026-12-13; checked against the code) found that a snapshot host that hangs never
+engaged the backoff. A caller waits at most 15 s for a load (entry of 2026-11-18, "A load other calls wait for"),
+the core's HTTP timeout is 30 s, and a call more than 15 s into a load starts a new one, so the first load's failure
+was ignored as superseded. With one call every 15 s or more, every call waited 15 s and started another request.
+
+Now, when a caller's wait ends with the load still running, that counts as a failure, as a failed load does: without
+a copy the live service answers for a minute (`RETRY_AFTER_FAILURE_MS`), with one the copy is kept until the next
+revalidation; the load goes on and still sets the copy if it ends well. A call that joins a running load waits only
+for what is left of its 15 s. A load started by a request that went away before its wait ended (on Workers its I/O may
+never settle) changes nothing: the next call after 15 s starts a new load, as before. Tests: the hanging-host case
+(three calls a wait apart neither wait nor ask again), a copy kept without waiting, and the shorter wait; each part
+fails its test when removed.

@@ -253,11 +253,24 @@ export async function loadSnapshot(ctx: EngineContext, url: string): Promise<Sna
     s.pending = p;
     s.pendingSince = now;
   }
-  // Each caller waits on its own timer, never longer than LOAD_WAIT_MS, then goes on with what there is.
+  // Each caller waits only for what is left of the load's LOAD_WAIT_MS, then goes on with what there is. A load still
+  // running then counts as a failure for the backoff, so while the host hangs the calls after it do not wait again:
+  // without a copy they use the live service for a minute, with one they keep it until the next revalidation. The load
+  // itself goes on, and still sets the copy if it ends well.
+  const pending = s.pending;
+  const left = Math.max(0, (s.pendingSince ?? now) + LOAD_WAIT_MS - now);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<Snapshot | null>((resolve) => { timer = setTimeout(() => resolve(s.snapshot ?? null), LOAD_WAIT_MS); });
+  const timeout = new Promise<Snapshot | null>((resolve) => {
+    timer = setTimeout(() => {
+      if (s.pending === pending) {
+        s.checkedAt = Date.now();
+        if (!s.snapshot) s.failedUntil = Date.now() + RETRY_AFTER_FAILURE_MS;
+      }
+      resolve(s.snapshot ?? null);
+    }, left);
+  });
   try {
-    return await Promise.race([s.pending, timeout]);
+    return await Promise.race([pending, timeout]);
   } finally {
     clearTimeout(timer);
   }
