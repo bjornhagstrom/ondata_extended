@@ -2060,7 +2060,9 @@ to the platform's request limit (about 100 MB on Cloudflare) in an isolate of 12
   UTF-8). A first version read the body once for both and rebuilt the request; review found that it changed answers
   (500 for a failing body, 413 before 406 or 415, invalid UTF-8 growing past the cap), so it was replaced. The cancel of
   the copy is not awaited: a copy's cancel settles only when the original is done too. The SDK's cap itself (since SDK
-  1.32.2; ondata's 1.27.1 has none) is recorded as deviation D23.
+  1.32.2; ondata's 1.27.1 has none) is recorded as deviation D23. A tools/call over the cap, refused by the
+  transport, no longer gets a log line or data point (before, it was logged as an error); every other line is as
+  before.
 - **Tests**: `request-body.test.ts` (8, new: a cap passed on a later chunk, a declared length over and at the cap,
   chunks joined with a character split between two, an empty body; /mcp refused after reading about the cap, the same
   answers as the transport alone, a chunked body under the cap served, the several-service Worker) and `login.test.ts` (one new: a streamed
