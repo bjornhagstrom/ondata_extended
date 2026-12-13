@@ -10,7 +10,7 @@
 
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { DEFAULT_MAX_REQUEST_BODY_SIZE, readRequestBody, requestBodyTooLargeMessage } from "@modelcontextprotocol/sdk/server/requestBody.js";
+import { DEFAULT_MAX_REQUEST_BODY_SIZE, readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js";
 import { summarizeToolError, takeTelemetry } from "./telemetry.js";
 import {
   authorizationServerMetadata, authorize, hasAccess, loginConfigured, loginKeys, loginUrls, protectedResourceMetadata, register, token,
@@ -131,30 +131,27 @@ async function serveMcp<Env>(request: Request, env: Env, options: McpRoute<Env>)
   if (refused) return refused;
 
   try {
-    // The body is read once, with the transport's own reader and cap (4 MB), for the log line and the transport alike.
-    // Read whole for the log line (`request.clone().json()`, as ondata's Worker does), a body of any size was held in
-    // memory before the transport refused it. Too large, it gets the transport's own answer (review 2026-12-13).
-    const read = await readRequestBody(request, DEFAULT_MAX_REQUEST_BODY_SIZE);
-    if (read.tooLarge) {
-      await request.body?.cancel().catch(() => undefined);
-      return withCors(new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: requestBodyTooLargeMessage(DEFAULT_MAX_REQUEST_BODY_SIZE) }, id: null }), {
-        status: 413,
-        headers: { "Content-Type": "application/json" }
-      }), env, options);
-    }
-    const bodyText = read.text ?? "";
-    request = new Request(request.url, { method: request.method, headers: request.headers, body: bodyText });
     const server = options.buildServer(env);
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: options.jsonResponse ?? true });
     await server.connect(transport);
 
     let logEntry: Record<string, unknown> | null = null;
+    // The log line reads a copy of the body with the transport's own reader and cap (4 MB), and lets go of the copy:
+    // read whole (`request.clone().json()`, as ondata's Worker does), a body of any size was held in memory before the
+    // transport refused it (review 2026-12-13). The transport then reads the body itself, with its checks in their
+    // order, so every answer is as before.
+    const copy = request.clone();
     try {
-      const body = JSON.parse(bodyText) as { method?: string; params?: { name?: string; arguments?: Record<string, unknown> } };
+      const read = await readRequestBody(copy, DEFAULT_MAX_REQUEST_BODY_SIZE);
+      if (read.tooLarge) throw new Error("too large to log");
+      const body = JSON.parse(read.text) as { method?: string; params?: { name?: string; arguments?: Record<string, unknown> } };
       if (body?.method === "tools/call" && body.params?.name && options.logEntry) {
         logEntry = options.logEntry(body.params.name, body.params.arguments ?? {});
       }
-    } catch { /* not JSON */ }
+    } catch { /* not JSON, too large, or the body failed */ } finally {
+      // Not awaited: a copy's cancel settles only once the original is done too (a tee), but it stops filling the copy.
+      void copy.body?.cancel().catch(() => undefined);
+    }
 
     const t0 = Date.now();
     const response = await transport.handleRequest(request);

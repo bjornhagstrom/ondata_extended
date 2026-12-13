@@ -1,6 +1,6 @@
 /**
- * Request bodies read only up to a cap: the login's forms (core/src/request-body.ts) and POST /mcp, read once with the
- * MCP transport's own reader and cap (core/src/worker.ts). Review 2026-12-13 (Antigravity, checked against the code): the login's forms and a public
+ * Request bodies read only up to a cap: the login's forms (core/src/request-body.ts) and POST /mcp, whose log line
+ * reads a copy of the body with the MCP transport's own reader and cap (core/src/worker.ts). Review 2026-12-13 (Antigravity, checked against the code): the login's forms and a public
  * service's /mcp were read whole before any size check, so a client needing no secret could make a Worker hold a body
  * up to the platform's request limit.
  */
@@ -58,12 +58,20 @@ describe("readCappedBody", () => {
   });
 });
 
-describe("POST /mcp reads its body once, up to the transport's own cap", () => {
+describe("POST /mcp: the log line reads the body only up to the transport's own cap", () => {
   const buildServer = () => createMcpServer({ name: "t", version: "0" });
   const init = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "c", version: "0" } } });
   const CAP = 4 * 1024 * 1024; // the MCP SDK's DEFAULT_MAX_REQUEST_BODY_SIZE
+  /** What the transport alone answers to this request, and what the Worker answers to an identical one. */
+  const both = async (make: () => Request) => {
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    await buildServer().connect(transport);
+    const direct = await transport.handleRequest(make());
+    const worker = await createWorkerHandler({ buildServer, health: () => ({}) }).fetch(make(), {});
+    return { direct: { status: direct.status, body: await direct.text() }, worker: { status: worker.status, body: await worker.text() } };
+  };
 
-  it("refuses a larger body with the transport's own 413, reading it only up to the cap", async () => {
+  it("an endless body is read only up to about the cap, and refused with the transport's own 413", async () => {
     const h = createWorkerHandler({ buildServer, health: () => ({}), extraHeaders: { "X-Notice": "n" } });
     const { body, pulled } = streamed(64 * 1024, 100 * 1024 * 1024);
     const res = await h.fetch(post(body), {});
@@ -71,16 +79,25 @@ describe("POST /mcp reads its body once, up to the transport's own cap", () => {
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
     expect(res.headers.get("X-Notice")).toBe("n");
     expect(await res.json()).toEqual({ jsonrpc: "2.0", error: { code: -32000, message: `Payload Too Large: Request body must not exceed ${CAP} bytes` }, id: null });
-    expect(pulled.bytes).toBeLessThanOrEqual(CAP + 2 * 64 * 1024);
+    expect(pulled.bytes).toBeLessThanOrEqual(CAP + 4 * 64 * 1024);
   });
 
-  it("answers an oversized body exactly as the transport alone does", async () => {
-    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    await buildServer().connect(transport);
-    const direct = await transport.handleRequest(post(init + " ".repeat(CAP)));
-    const res = await createWorkerHandler({ buildServer, health: () => ({}) }).fetch(post(init + " ".repeat(CAP)), {});
-    expect(res.status).toBe(direct.status);
-    expect(await res.text()).toBe(await direct.text());
+  it("answers as the transport alone does: too large, too large with a wrong Accept, a failing body, invalid UTF-8", async () => {
+    const cases: [string, () => Request][] = [
+      ["too large", () => post(init + " ".repeat(CAP))],
+      ["wrong Accept", () => post(init + " ".repeat(CAP), { accept: "application/json" })],
+      ["failing body", () => post(new ReadableStream({ pull(c) { c.error(new Error("aborted")); } }))],
+      ["invalid UTF-8", () => {
+        const head = new TextEncoder().encode(init.slice(0, -2) + ',"x":"');
+        const bad = new Uint8Array(1_500_000).fill(0xff);
+        const tail = new TextEncoder().encode('"}}');
+        return post(chunked([head, bad, tail]));
+      }]
+    ];
+    for (const [name, make] of cases) {
+      const { direct, worker } = await both(make);
+      expect(worker, name).toEqual(direct);
+    }
   });
 
   it("serves a body under the cap as before, also one in several chunks with its declared length", async () => {
@@ -95,6 +112,6 @@ describe("POST /mcp reads its body once, up to the transport's own cap", () => {
     const services = createServicesHandler({ services: [{ id: "a", path: "a", buildServer, health: () => ({}) }] });
     const { body, pulled } = streamed(64 * 1024, 100 * 1024 * 1024);
     expect((await services.fetch(post(body, {}, "https://w.example/a/mcp"), {})).status).toBe(413);
-    expect(pulled.bytes).toBeLessThanOrEqual(CAP + 2 * 64 * 1024);
+    expect(pulled.bytes).toBeLessThanOrEqual(CAP + 4 * 64 * 1024);
   });
 });

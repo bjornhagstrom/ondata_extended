@@ -2053,14 +2053,17 @@ to the platform's request limit (about 100 MB on Cloudflare) in an isolate of 12
 - **Login**: `readCappedBody` (`core/src/request-body.ts`) refuses a declared `Content-Length` over `MAX_FORM` bytes of
   UTF-8 (four times the character cap) without reading, and otherwise stops and cancels the body once it passes that
   many bytes; the character check after decoding is unchanged, so no answer changes for a form within the cap.
-- **POST /mcp** (every core Worker, the CKAN one included): the body is read once with the transport's own reader and
-  cap (`readRequestBody`, `DEFAULT_MAX_REQUEST_BODY_SIZE`, MCP SDK), and that text serves both the log line and the
-  transport. A body over the cap gets the transport's own answer (413, -32000, its message; tested equal to what the
-  transport alone answers), with CORS and the host's headers as before. Rule 4: every answer is the same as before,
-  except that a body over 4 MB is now refused before the transport's header checks, so a request both too large and
-  with a wrong `Accept` or `Content-Type` gets 413 rather than 406 or 415.
+- **POST /mcp** (every core Worker, the CKAN one included): the log line now reads a copy of the body with the
+  transport's own reader and cap (`readRequestBody`, `DEFAULT_MAX_REQUEST_BODY_SIZE`, MCP SDK) and lets go of the copy;
+  the transport reads the body itself as before, with its checks in their order, so every answer is unchanged (tested
+  equal to the transport alone for a body too large, too large with a wrong `Accept`, a failing body and invalid
+  UTF-8). A first version read the body once for both and rebuilt the request; review found that it changed answers
+  (500 for a failing body, 413 before 406 or 415, invalid UTF-8 growing past the cap), so it was replaced. The cancel of
+  the copy is not awaited: a copy's cancel settles only when the original is done too. The SDK's cap itself (since SDK
+  1.32.2; ondata's 1.27.1 has none) is recorded as deviation D23.
 - **Tests**: `request-body.test.ts` (8, new: a cap passed on a later chunk, a declared length over and at the cap,
-  chunks joined with a character split between two, /mcp refused after reading at most the cap, the same answer as the
-  transport, a chunked body under the cap served, the several-service Worker) and `login.test.ts` (one new: a streamed
+  chunks joined with a character split between two, an empty body; /mcp refused after reading about the cap, the same
+  answers as the transport alone, a chunked body under the cap served, the several-service Worker) and `login.test.ts` (one new: a streamed
   body of 100 MB with and without a declared length, a form within the cap read, a registration with its length
-  stated). Each check fails a test when removed or weakened (declared-length check, running total, joining, /mcp read).
+  stated). Each check fails a test when removed or weakened (declared-length check, running total, joining, the log
+  line's capped read); the cancels are not observed by a test (memory is bounded by the caps without them).
