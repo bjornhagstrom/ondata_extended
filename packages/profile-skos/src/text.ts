@@ -41,40 +41,47 @@ function stripTags(s: string): string {
   return beforeLastGt(s, (h) => h.replace(/<[^>]*>/g, ""));
 }
 
-/** Start positions of `re`'s matches (global), with their ends. */
-function matchesOf(s: string, re: RegExp): { start: number; end: number }[] {
-  const out: { start: number; end: number }[] = [];
-  for (let m = re.exec(s); m; m = re.exec(s)) {
-    out.push({ start: m.index, end: m.index + m[0].length });
-    if (m[0].length === 0) re.lastIndex++;
-  }
-  return out;
-}
-
-/** Index of the first entry whose `key` is at least `at`, or -1. */
-function firstAtOrAfter<T>(list: T[], key: (t: T) => number, at: number): number {
-  let lo = 0, hi = list.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (key(list[mid]) < at) lo = mid + 1; else hi = mid;
-  }
-  return lo < list.length ? lo : -1;
+/**
+ * The first match of `re` (global) at or after a position, for positions asked in rising order: an answer is kept
+ * while it is still the first one ahead, so the text is searched about once in all, and nothing is stored per match.
+ * Asked out of order, it searches again (still right, only slower).
+ */
+function searcher(s: string, re: RegExp): (at: number) => { start: number; end: number } | null {
+  let askedAt = -1;
+  let found: { start: number; end: number } | null | undefined;
+  return (at) => {
+    if (found !== undefined && at >= askedAt && (found === null || at <= found.start)) return found;
+    askedAt = at;
+    re.lastIndex = at;
+    const m = re.exec(s);
+    found = m ? { start: m.index, end: m.index + m[0].length } : null;
+    return found;
+  };
 }
 
 /** Script and style elements removed: each opening to the first end tag of its kind after it. */
 function withoutScriptAndStyle(s: string): string {
   const open = /<(script|style)\b/gi;
-  const ends: Record<string, { start: number; end: number }[]> = {};
+  const ends: Record<string, ReturnType<typeof searcher>> = {};
   let out = "", from = 0;
   for (let m = open.exec(s); m; m = open.exec(s)) {
     const tag = m[1].toLowerCase();
-    const list = (ends[tag] ??= matchesOf(s, new RegExp(`<\\/${tag}\\s*>`, "gi")));
-    const i = firstAtOrAfter(list, (e) => e.start, open.lastIndex);
-    if (i < 0) continue;
+    const end = (ends[tag] ??= searcher(s, new RegExp(`<\\/${tag}\\s*>`, "gi")))(open.lastIndex);
+    if (!end) continue;
     out += s.slice(from, m.index);
-    from = open.lastIndex = list[i].end;
+    from = open.lastIndex = end.end;
   }
   return out + s.slice(from);
+}
+
+/** Index of the first number in the sorted `list` that is at least `at`, or -1. */
+function firstAtOrAfter(list: readonly number[], at: number): number {
+  let lo = 0, hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] < at) lo = mid + 1; else hi = mid;
+  }
+  return lo < list.length ? lo : -1;
 }
 
 /**
@@ -83,39 +90,36 @@ function withoutScriptAndStyle(s: string): string {
  * quote of either kind, the opening tag to the next ">" after it, the label to the first `</a>` after that.
  */
 function linksAsText(s: string, render: (href: string, label: string) => string): string {
-  const gts = matchesOf(s, />/g).map((m) => m.start);
-  const quotes = matchesOf(s, /["']/g).map((m) => m.start);
-  const ends = matchesOf(s, /<\/a\s*>/gi);
-  const next = (list: number[], at: number) => {
-    const i = firstAtOrAfter(list, (n) => n, at);
-    return i < 0 ? -1 : list[i];
-  };
-  // Every `href` that leads to a complete link, wherever its opening tag starts.
-  const links: { at: number; href: string; label: string; end: number }[] = [];
-  const rest = /\s*=\s*["']/y;
-  for (const h of matchesOf(s, /\bhref/gi)) {
-    rest.lastIndex = h.end;
+  // Every `href` that leads to a complete link, wherever its opening tag starts: where it is, where its target starts
+  // and ends, where its label starts, and the end tag. Text is cut only for a link rendered. Each search below is
+  // asked in rising order: an href's target starts after the one before it, so its quote, ">" and end tag do too.
+  const at: number[] = [], valueStarts: number[] = [], valueEnds: number[] = [], labelStarts: number[] = [];
+  const endStarts: number[] = [], endEnds: number[] = [];
+  const quote = searcher(s, /["']/g), gt = searcher(s, />/g), endTag = searcher(s, /<\/a\s*>/gi);
+  const href = /\bhref/gi, rest = /\s*=\s*["']/y;
+  for (let h = href.exec(s); h; h = href.exec(s)) {
+    rest.lastIndex = href.lastIndex;
     if (!rest.test(s)) continue;
     const valueStart = rest.lastIndex;
-    const valueEnd = next(quotes, valueStart);
-    if (valueEnd < 0) continue;
-    const gt = next(gts, valueEnd + 1);
-    if (gt < 0) continue;
-    const e = firstAtOrAfter(ends, (x) => x.start, gt + 1);
-    if (e < 0) continue;
-    links.push({ at: h.start, href: s.slice(valueStart, valueEnd), label: s.slice(gt + 1, ends[e].start), end: ends[e].end });
+    const q = quote(valueStart);
+    if (!q) continue;
+    const g = gt(q.start + 1);
+    if (!g) continue;
+    const e = endTag(g.end);
+    if (!e) continue;
+    at.push(h.index); valueStarts.push(valueStart); valueEnds.push(q.start); labelStarts.push(g.end);
+    endStarts.push(e.start); endEnds.push(e.end);
   }
-  const open = /<a\b/gi;
+  const open = /<a\b/gi, tagEnd = searcher(s, />/g);
   let out = "", from = 0;
   for (let m = open.exec(s); m; m = open.exec(s)) {
-    const firstGt = next(gts, open.lastIndex);
-    const limit = firstGt < 0 ? s.length : firstGt;
+    const limit = tagEnd(open.lastIndex)?.start ?? s.length;
     // The last link whose `href` lies between the opening and its first ">".
-    const after = firstAtOrAfter(links, (l) => l.at, limit);
-    const i = (after < 0 ? links.length : after) - 1;
-    if (i < 0 || links[i].at < open.lastIndex) continue;
-    out += s.slice(from, m.index) + render(links[i].href, links[i].label);
-    from = open.lastIndex = links[i].end;
+    const after = firstAtOrAfter(at, limit);
+    const i = (after < 0 ? at.length : after) - 1;
+    if (i < 0 || at[i] < open.lastIndex) continue;
+    out += s.slice(from, m.index) + render(s.slice(valueStarts[i], valueEnds[i]), s.slice(labelStarts[i], endStarts[i]));
+    from = open.lastIndex = endEnds[i];
   }
   return out + s.slice(from);
 }

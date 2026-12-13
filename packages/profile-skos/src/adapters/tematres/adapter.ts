@@ -72,6 +72,23 @@ export function __conceptUriBaseMemoSizeForTests(): number {
 const looksLikeRdf = (a: { headers?: Record<string, string>; text: string }): boolean =>
   !(a.headers?.["content-type"] ?? "").toLowerCase().includes("html") && /^\s*</.test(a.text) && !/^\s*(<!doctype html|<html)/i.test(a.text);
 
+/**
+ * The text before the number in the first top concept's URI that ends in one, as
+ * `/hasTopConcept\s+rdf:resource="([^"]*?)(\d+)"/` gave it, without that expression's quadratic time on a long run of
+ * digits with no closing quote (the answer is untrusted).
+ */
+export function topConceptBase(text: string): string | undefined {
+  const open = /hasTopConcept\s+rdf:resource="/g;
+  for (let m = open.exec(text); m; m = open.exec(text)) {
+    const close = text.indexOf('"', open.lastIndex);
+    if (close < 0) return undefined; // no later quote: no later occurrence can close either
+    let digits = close;
+    while (digits > open.lastIndex && text.charCodeAt(digits - 1) >= 48 && text.charCodeAt(digits - 1) <= 57) digits--;
+    if (digits < close) return text.slice(open.lastIndex, digits).replace(/&amp;/g, "&");
+  }
+  return undefined;
+}
+
 /** The text before the id in this instance's concept URIs. */
 export async function conceptUriBase(ctx: EngineContext, instance: VocabularyInstance): Promise<string> {
   if (instance.conceptUriBase) return instance.conceptUriBase;
@@ -85,8 +102,8 @@ export async function conceptUriBase(ctx: EngineContext, instance: VocabularyIns
     } else if (res.status === 200 && !looksLikeRdf({ headers: res.headers, text: res.text ?? "" })) {
       rememberRefusal(base, TTL.term);
     } else {
-      const m = res.status === 200 && res.text ? res.text.match(/hasTopConcept\s+rdf:resource="([^"]*?)(\d+)"/) : null;
-      if (m) return m[1].replace(/&amp;/g, "&");
+      const found = res.status === 200 && res.text ? topConceptBase(res.text) : undefined;
+      if (found !== undefined) return found;
     }
   } catch { /* no answer, or stopped by our own guards: not remembered */ }
   return fallback;

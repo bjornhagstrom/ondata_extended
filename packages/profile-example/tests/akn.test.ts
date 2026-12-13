@@ -41,8 +41,8 @@ describe("summarize on untrusted text", () => {
   it("strips tags in linear time when many \"<\" have no \">\" after them, and keeps that text", () => {
     expect(summarize("<an:p>a</an:p> b < c").text).toBe("a b < c");
     const start = performance.now();
-    summarize("<".repeat(1_000_000));
-    expect(performance.now() - start).toBeLessThan(2000);
+    summarize("<".repeat(200_000));
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });
 

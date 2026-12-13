@@ -2159,12 +2159,21 @@ Finding 22 of the external review (Antigravity, 2026-12-13; checked against the 
 - **Quadratic expressions**: `htmlToText` (SKOS notes, snapshot notes, the change tools' previews) used regular
   expressions that a backtracking engine runs in quadratic time on many openings with no end (`<a href` repeated:
   0.2 s at 56 kB, about a minute at 1 MB, against an upstream answer cap of several MB). The script and style removal
-  and the link step are now scans with indexes found once; the tag steps run only up to the last ">" (a tag ends
-  there). The output is the same: a test compares it with the old expressions on 20,000 random inputs, and the old
-  expressions are kept in the test as the reference. The change tools' `markupOf` and the example profile's tag strip
-  get the same bound.
+  and the link step are now scans whose searches are asked in rising order, so the text is searched about once and
+  nothing is stored per ">" or quote (a first version kept every position and took about 1 GB for 16 MB of quotes;
+  now 16 MB of any of the test inputs takes about 0.2 s and about 20 MB). The tag steps run only up to the last ">"
+  (a tag ends there). The output is the same: a test compares it with the old expressions on 20,000 random inputs
+  (more than 2,000 of them with a link) and on hand-picked links (two targets in a tag, ">" in a target, quotes that
+  differ), with the old expressions kept in the test as the reference.
+- **Same bound elsewhere**: the change tools' `markupOf` and the example profile's tag strip; the TemaTres adapter's
+  top-concept lookup (`/hasTopConcept\s+rdf:resource="([^"]*?)(\d+)"/` on the SKOS export, quadratic on a long run of
+  digits with no closing quote) is now `topConceptBase`, compared with the expression in the same way.
 - **Not changed**: the example profile's `attr` lookup (`<an:${element}\b[^>]*...`) reads metadata of files from one
-  fixed repository; `core/src/sparql.ts` strips tags in the SPARQL query check, inherited from the original.
+  fixed repository; the ecosystem profile's README cleanup (`profile-ckan-ecosystem/src/data.ts`, `clean`) reads
+  READMEs of the extensions in its own index, with the engine's body caps; `core/src/sparql.ts` strips tags in the
+  SPARQL query check, inherited from the original.
 
-Tests: `text.test.ts` (four, new) and `akn.test.ts` (two new). Each part fails a test when removed or changed, except
-two changes that cannot change a result (a quote or a "<" is never a ">").
+Tests: `text.test.ts` (seven, new) and `akn.test.ts` (two new). The time tests use 200 kB, which the old expressions
+took seconds on, so a regression fails soon. Each part fails a test when removed or changed, except changes that
+cannot change a result or the time (a quote or a "<" is never a ">"; after a target with no closing quote there is
+no later quote) and the adapter's call of `topConceptBase`, which is tested on its own.

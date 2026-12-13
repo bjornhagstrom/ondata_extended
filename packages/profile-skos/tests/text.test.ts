@@ -6,6 +6,8 @@
 
 import { describe, it, expect } from "vitest";
 import { htmlToText } from "../src/text.js";
+import { markupOf } from "../src/change-tools.js";
+import { topConceptBase } from "../src/adapters/tematres/adapter.js";
 
 /** The steps as they were (regular expressions), up to entity decoding and line tidying, which did not change. */
 function reference(html: string): string {
@@ -54,18 +56,41 @@ function random(seed: number): () => number {
 
 const PIECES = [
   "<a", "<A", " ", "\n", " ", "href", "HREF", "xhref", "=", "\"", "'", ">", "x", "é", "<", "</a>", "</A >", "</a", "</a\n>",
-  "<b>", "</b>", "<script>", "</SCRIPT>", "<style", "</style >", "<scripts>", "<li>", "<LI class='x'>", "<br/>", "</p>", "&amp;", "a"
+  "<b>", "</b>", "<script>", "</SCRIPT>", "<style", "</style >", "<scripts>", "<li>", "<LI class='x'>", "<br/>", "</p>", "&amp;", "a",
+  // Whole parts of links, so that many inputs hold one or several (two hrefs in a tag, ">" in a target, and so on).
+  "<a href=\"", "<A HREF = '", " href='u'", " href=\"v>w\"", "\">", "'>", "label", "</a>", "</a>"
 ];
 
 describe("htmlToText", () => {
   it("gives what the regular expressions gave, on random HTML", () => {
     const next = random(20261213);
+    let withLink = 0;
     for (let n = 0; n < 20_000; n++) {
       const parts: string[] = [];
       const length = 1 + Math.floor(next() * 24);
       for (let i = 0; i < length; i++) parts.push(PIECES[Math.floor(next() * PIECES.length)]);
       const html = parts.join("");
+      if (/<a\b[^>]*\bhref\s*=\s*["']([^"']*)["'][^>]*>([\s\S]*?)<\/a\s*>/i.test(html)) withLink++;
       expect(htmlToText(html), JSON.stringify(html)).toBe(tail(reference(html)));
+    }
+    // The comparison holds for links only if many inputs have one.
+    expect(withLink).toBeGreaterThan(2000);
+  });
+
+  it("chooses the target and the label as the expression did", () => {
+    for (const html of [
+      `<a href="first" href="second">two targets</a>`,
+      `<a href="a>b">target with a ">"</a>`,
+      `<a href="x'>quotes that differ</a>`,
+      `<a>no target</a> <a href="u">then one</a>`,
+      `href="u">stray</a> <a href="v">link</a>`,
+      `<A HREF = 'u'>upper case</A >`,
+      `<a title="t">x</a> href="late">after the tag</a>`,
+      `<a href="u" <a href="v">nested opening</a>`,
+      `<a href="u">one</a><a href="u">u</a>`,
+      `<a href="u">no end`
+    ]) {
+      expect(htmlToText(html), html).toBe(tail(reference(html)));
     }
   });
 
@@ -84,12 +109,46 @@ describe("htmlToText", () => {
   });
 
   it("runs in linear time on many openings with no end", () => {
-    // Each of these took minutes at this size with the expressions (quadratic: 0.2 s at 56 kB for the third).
-    for (const unit of ["<script>", "<a href='x'>", "<a href", "<a ", "<li ", "<", "<style href='"]) {
-      const html = unit.repeat(Math.ceil(1_000_000 / unit.length));
+    // 200 kB: each took seconds with the expressions (quadratic: 0.2 s at 56 kB for "<a href"), and fails soon.
+    const inputs = ["<script>", "<a href='x'>", "<a href", "<a ", "<li ", "<", "<style href='"].map((unit) => unit.repeat(Math.ceil(200_000 / unit.length)));
+    inputs.push(`<a href='x'>${"<".repeat(200_000)}</a>`); // the label's tags
+    for (const html of inputs) {
       const start = performance.now();
       htmlToText(html);
-      expect(performance.now() - start, unit).toBeLessThan(2000);
+      expect(performance.now() - start, html.slice(0, 20)).toBeLessThan(500);
     }
+  });
+});
+
+describe("other readings of untrusted text", () => {
+  it("markupOf lists the tags as before, in linear time", () => {
+    const html = `<p class="a">x</p> < y <b>z`;
+    expect(markupOf(html)).toBe((html.match(/<[^>]*>/g) ?? []).join(""));
+    const start = performance.now();
+    expect(markupOf("<".repeat(200_000))).toBe("");
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it("topConceptBase gives what its expression gave, in linear time", () => {
+    const reference = (t: string) => {
+      const m = t.match(/hasTopConcept\s+rdf:resource="([^"]*?)(\d+)"/);
+      return m ? m[1].replace(/&amp;/g, "&") : undefined;
+    };
+    const pieces = ["hasTopConcept", " ", "\n", "rdf:resource=", "\"", "https://v.example/?a=1&amp;tema=", "12", "x", "/", "'",
+      "hasTopConcept rdf:resource=\"", "hasTopConcept\n  rdf:resource=\"", "3\""];
+    const next = random(42);
+    let found = 0;
+    for (let n = 0; n < 20_000; n++) {
+      const parts: string[] = [];
+      for (let i = 1 + Math.floor(next() * 16); i > 0; i--) parts.push(pieces[Math.floor(next() * pieces.length)]);
+      const text = parts.join("");
+      if (reference(text) !== undefined) found++;
+      expect(topConceptBase(text), JSON.stringify(text)).toBe(reference(text));
+    }
+    expect(found).toBeGreaterThan(2000);
+    expect(topConceptBase(`<skos:hasTopConcept rdf:resource="https://v.example/?tema=7"/>`)).toBe("https://v.example/?tema=");
+    const start = performance.now();
+    topConceptBase(`hasTopConcept rdf:resource="${"1".repeat(200_000)}`);
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });

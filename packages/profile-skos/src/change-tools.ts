@@ -183,7 +183,7 @@ function titleOf(op: string): string {
 
 /** The tags of an HTML text with their attributes, in order: what `htmlToText` leaves out. Searched only up to the
  * last ">" (a tag ends there), so that many "<" with no ">" after them cost linear time. */
-const markupOf = (html: string): string => (html.slice(0, html.lastIndexOf(">") + 1).match(/<[^>]*>/g) ?? []).join("");
+export const markupOf = (html: string): string => (html.slice(0, html.lastIndexOf(">") + 1).match(/<[^>]*>/g) ?? []).join("");
 
 function changeMarkdown(ctx: EngineContext, c: ProposedChange, texts: AdapterTexts | undefined): string {
   const o = ctx.output;
