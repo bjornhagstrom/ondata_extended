@@ -423,9 +423,13 @@ describe("a service behind a login", () => {
     const r2 = await h.fetch(endless(declared, { "content-length": String(100 * 1024 * 1024) }), ENV);
     expect((await r2.json()).error).toBe("invalid_request");
     expect(declared.bytes).toBeLessThanOrEqual(1024 * 1024); // a stream may pull once before it is cancelled
-    // A form under the cap is still read whole.
+    // A form under the cap is still read whole: refused for its content (no client), not for its size.
     const ok = await tokens(h, { grant_type: "refresh_token", refresh_token: "x".repeat(10_000) });
-    expect(ok.body.error).not.toBe("invalid_request"); // read, then refused for its content
+    expect(ok.body.error).toBe("invalid_client");
+    // A client that states the length, as real ones do, registers as before.
+    const json = JSON.stringify({ redirect_uris: [CALLBACK], client_name: "Test" });
+    const reg = await h.fetch(new Request(`${ORIGIN}/guarded/register`, { method: "POST", headers: { "content-type": "application/json", "content-length": String(new TextEncoder().encode(json).byteLength) }, body: json }), ENV);
+    expect(reg.status).toBe(201);
   });
 
   it("issues a client id it accepts, at the largest registration it allows", async () => {

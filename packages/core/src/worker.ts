@@ -10,6 +10,7 @@
 
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { DEFAULT_MAX_REQUEST_BODY_SIZE, readRequestBody, requestBodyTooLargeMessage } from "@modelcontextprotocol/sdk/server/requestBody.js";
 import { summarizeToolError, takeTelemetry } from "./telemetry.js";
 import {
   authorizationServerMetadata, authorize, hasAccess, loginConfigured, loginKeys, loginUrls, protectedResourceMetadata, register, token,
@@ -100,6 +101,15 @@ async function refusedByLimit<Env>(request: Request, env: Env, limit: RequestLim
 const notFound = () => new Response("Not Found", { status: 404, headers: CORS });
 const jsonResponse = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", ...CORS } });
 
+/** A transport answer as the client gets it: with CORS and the host's extra headers. */
+function withCors<Env>(response: Response, env: Env, options: McpRoute<Env>): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Access-Control-Allow-Origin", "*");
+  const extra = typeof options.extraHeaders === "function" ? options.extraHeaders(env) : options.extraHeaders;
+  for (const [k, v] of Object.entries(extra ?? {})) headers.set(k, v);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 /** One MCP endpoint: POST answers, OPTIONS is the CORS preflight, anything else is 405. */
 async function serveMcp<Env>(request: Request, env: Env, options: McpRoute<Env>): Promise<Response> {
   if (request.method !== "POST" && request.method !== "OPTIONS") {
@@ -121,13 +131,26 @@ async function serveMcp<Env>(request: Request, env: Env, options: McpRoute<Env>)
   if (refused) return refused;
 
   try {
+    // The body is read once, with the transport's own reader and cap (4 MB), for the log line and the transport alike.
+    // Read whole for the log line (`request.clone().json()`, as ondata's Worker does), a body of any size was held in
+    // memory before the transport refused it. Too large, it gets the transport's own answer (review 2026-12-13).
+    const read = await readRequestBody(request, DEFAULT_MAX_REQUEST_BODY_SIZE);
+    if (read.tooLarge) {
+      await request.body?.cancel().catch(() => undefined);
+      return withCors(new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: requestBodyTooLargeMessage(DEFAULT_MAX_REQUEST_BODY_SIZE) }, id: null }), {
+        status: 413,
+        headers: { "Content-Type": "application/json" }
+      }), env, options);
+    }
+    const bodyText = read.text ?? "";
+    request = new Request(request.url, { method: request.method, headers: request.headers, body: bodyText });
     const server = options.buildServer(env);
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: options.jsonResponse ?? true });
     await server.connect(transport);
 
     let logEntry: Record<string, unknown> | null = null;
     try {
-      const body = (await request.clone().json()) as { method?: string; params?: { name?: string; arguments?: Record<string, unknown> } };
+      const body = JSON.parse(bodyText) as { method?: string; params?: { name?: string; arguments?: Record<string, unknown> } };
       if (body?.method === "tools/call" && body.params?.name && options.logEntry) {
         logEntry = options.logEntry(body.params.name, body.params.arguments ?? {});
       }
@@ -162,11 +185,7 @@ async function serveMcp<Env>(request: Request, env: Env, options: McpRoute<Env>)
       if (sink && options.dataPoint) sink.writeDataPoint(options.dataPoint(logEntry));
     }
 
-    const headers = new Headers(response.headers);
-    headers.set("Access-Control-Allow-Origin", "*");
-    const extra = typeof options.extraHeaders === "function" ? options.extraHeaders(env) : options.extraHeaders;
-    for (const [k, v] of Object.entries(extra ?? {})) headers.set(k, v);
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    return withCors(response, env, options);
   } catch (error) {
     // Full detail server-side; a generic message to the caller so internal exception
     // text (hostnames, IPs, stack fragments) is not leaked (GHSA-6f9w).

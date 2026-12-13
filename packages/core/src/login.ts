@@ -15,6 +15,8 @@
  * Uses only Web Crypto, so it runs on Workers and on Node alike.
  */
 
+import { readCappedBody } from "./request-body.js";
+
 export interface LoginPageText {
   /** The page's language tag, e.g. "en". */
   lang: string;
@@ -268,39 +270,16 @@ function registeredRedirect(uri: string, registered: readonly unknown[]): boolea
   });
 }
 
-/** A form's bytes at most: MAX_FORM characters of UTF-8. */
+/** A form's bytes at most: MAX_FORM characters of UTF-8 (a UTF-16 unit is at most 3 bytes, so 4 leaves room). */
 const MAX_FORM_BYTES = MAX_FORM * 4;
 
 /**
- * The body as text, or undefined when it is over MAX_FORM. A declared length over the cap is refused before reading,
- * and the body is read only up to the cap, so an unauthenticated client cannot make the Worker hold a large body.
+ * The body as text, or undefined when it is over MAX_FORM. It is read only up to the cap (`readCappedBody`), so a
+ * client without the password cannot make the Worker hold a large body.
  */
 async function readBody(request: Request): Promise<string | undefined> {
-  const declared = Number(request.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_FORM_BYTES) {
-    await request.body?.cancel().catch(() => undefined);
-    return undefined;
-  }
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_FORM_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      return undefined;
-    }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(size);
-  let at = 0;
-  for (const c of chunks) {
-    bytes.set(c, at);
-    at += c.byteLength;
-  }
+  const bytes = await readCappedBody(request, MAX_FORM_BYTES);
+  if (!bytes) return undefined;
   const text = new TextDecoder().decode(bytes);
   return text.length > MAX_FORM ? undefined : text;
 }

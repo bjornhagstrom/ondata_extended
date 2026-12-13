@@ -2041,13 +2041,26 @@ unchanged, so CKAN answers stay as ondata's.
 - **Tests**: converter.test.ts (47): the AGROVOC-shaped sample's definition now read, and a Turtle sample with named and
   blank note resources, before and after the concept, one shared by two concepts, two without text, and `--lang`.
 
-## 2026-12-13: The login reads a form only up to its cap
+## 2026-12-13: Request bodies are read only up to a cap
 
 An external review (Antigravity, 2026-12-13; checked against the code) found that the login's form reader read the
-whole body before checking it against `MAX_FORM` (16,384 characters). The register, authorize and token routes are
-open to anyone, so a client without the password could make a Worker hold a body up to the platform's request limit
-(about 100 MB on Cloudflare) in an isolate of 128 MB. The reader now refuses a declared `Content-Length` over
-`MAX_FORM` bytes of UTF-8 (four times the character cap) without reading, and otherwise stops reading and cancels the
-body once it passes that many bytes; the character check after decoding is unchanged. A form within the cap is read
-as before, so no answer changes for a client that sends one. Tested with a streamed body of 100 MB, with and without a
-declared length (each check fails its test when removed).
+whole body before checking it against `MAX_FORM` (16,384 characters). Our own review of the fix found the same on
+POST /mcp: the core reads the body whole for the log line (`request.clone().json()`, as ondata's Worker does) before
+the MCP transport, which reads with its own cap of 4 MB, refuses it. Both are open to anyone (the login's register,
+authorize and token routes; a public service's /mcp), so a client needing no secret could make a Worker hold a body up
+to the platform's request limit (about 100 MB on Cloudflare) in an isolate of 128 MB.
+
+- **Login**: `readCappedBody` (`core/src/request-body.ts`) refuses a declared `Content-Length` over `MAX_FORM` bytes of
+  UTF-8 (four times the character cap) without reading, and otherwise stops and cancels the body once it passes that
+  many bytes; the character check after decoding is unchanged, so no answer changes for a form within the cap.
+- **POST /mcp** (every core Worker, the CKAN one included): the body is read once with the transport's own reader and
+  cap (`readRequestBody`, `DEFAULT_MAX_REQUEST_BODY_SIZE`, MCP SDK), and that text serves both the log line and the
+  transport. A body over the cap gets the transport's own answer (413, -32000, its message; tested equal to what the
+  transport alone answers), with CORS and the host's headers as before. Rule 4: every answer is the same as before,
+  except that a body over 4 MB is now refused before the transport's header checks, so a request both too large and
+  with a wrong `Accept` or `Content-Type` gets 413 rather than 406 or 415.
+- **Tests**: `request-body.test.ts` (8, new: a cap passed on a later chunk, a declared length over and at the cap,
+  chunks joined with a character split between two, /mcp refused after reading at most the cap, the same answer as the
+  transport, a chunked body under the cap served, the several-service Worker) and `login.test.ts` (one new: a streamed
+  body of 100 MB with and without a declared length, a form within the cap read, a registration with its length
+  stated). Each check fails a test when removed or weakened (declared-length check, running total, joining, /mcp read).
