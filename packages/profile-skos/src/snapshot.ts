@@ -34,7 +34,9 @@ const MAX_CONCEPTS = 200_000;
 /**
  * How long a call waits for a load another call started before answering without it (from the copy it has, or live).
  * On Workers a request's I/O ends with the request, so a load started by a request that went away may never settle;
- * no caller waits on it for longer than this, and a load older than this is started afresh.
+ * no caller waits on it for longer than this, and a load older than this is started afresh. A caller whose wait ends
+ * with the load still running counts that as a failed load (see loadSnapshot), so the next start then waits for the
+ * backoff or, with a copy, for the next revalidation.
  */
 let LOAD_WAIT_MS = 15_000;
 /** At most this many suggestions when the live adapter names no cap of its own (VocabularyAdapter.maxSuggestions). */
@@ -196,7 +198,8 @@ async function refresh(ctx: EngineContext, url: string, state: State): Promise<S
   const generation = (state.generation = (state.generation ?? 0) + 1);
   try {
     const res = await ctx.http.request(url, { method: "GET", headers }, { userAgent: "honest" });
-    // A newer refresh was started while this one waited (it took longer than LOAD_WAIT_MS): that one decides.
+    // A newer refresh was started while this one waited (it outlasted LOAD_WAIT_MS and a later call restarted it):
+    // that one decides.
     if (state.generation !== generation) return state.snapshot ?? null;
     if (res.status === 304 && state.snapshot) {
       state.checkedAt = Date.now();
@@ -253,11 +256,24 @@ export async function loadSnapshot(ctx: EngineContext, url: string): Promise<Sna
     s.pending = p;
     s.pendingSince = now;
   }
-  // Each caller waits on its own timer, never longer than LOAD_WAIT_MS, then goes on with what there is.
+  // Each caller waits only for what is left of the load's LOAD_WAIT_MS, then goes on with what there is. A load still
+  // running then counts as a failure for the backoff, so while the host hangs the calls after it do not wait again:
+  // without a copy they use the live service for a minute, with one they keep it until the next revalidation. The load
+  // itself goes on, and still sets the copy if it ends well.
+  const pending = s.pending;
+  const left = Math.max(0, (s.pendingSince ?? now) + LOAD_WAIT_MS - now);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<Snapshot | null>((resolve) => { timer = setTimeout(() => resolve(s.snapshot ?? null), LOAD_WAIT_MS); });
+  const timeout = new Promise<Snapshot | null>((resolve) => {
+    timer = setTimeout(() => {
+      if (s.pending === pending) {
+        s.checkedAt = Date.now();
+        if (!s.snapshot) s.failedUntil = Date.now() + RETRY_AFTER_FAILURE_MS;
+      }
+      resolve(s.snapshot ?? null);
+    }, left);
+  });
   try {
-    return await Promise.race([s.pending, timeout]);
+    return await Promise.race([pending, timeout]);
   } finally {
     clearTimeout(timer);
   }

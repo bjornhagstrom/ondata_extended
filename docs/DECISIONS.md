@@ -2069,3 +2069,22 @@ to the platform's request limit (about 100 MB on Cloudflare) in an isolate of 12
   body of 100 MB with and without a declared length, a form within the cap read, a registration with its length
   stated). Each check fails a test when removed or weakened (declared-length check, running total, joining, the log
   line's capped read); the cancels are not observed by a test (memory is bounded by the caps without them).
+
+## 2026-12-13: A snapshot load still running after the wait counts as a failure
+
+An external review (Antigravity, 2026-12-13; checked against the code) found that a snapshot host that hangs never
+engaged the backoff. A caller waits at most 15 s for a load (entry of 2026-11-18, "A load other calls wait for"),
+the core's HTTP timeout is 30 s, and a call more than 15 s into a load starts a new one, so the first load's failure
+was ignored as superseded. With one call every 15 s or more, every call waited 15 s and started another request.
+
+Now, when a caller's wait ends with the load still running, that counts as a failure, as a failed load does: without
+a copy the live service answers for a minute (`RETRY_AFTER_FAILURE_MS`), with one the copy is kept until the next
+revalidation; the load goes on and still sets the copy if it ends well. A call that joins a running load waits only
+for what is left of its 15 s. A load whose starter went away before its wait ended (on Workers its I/O may never
+settle) is started afresh by the next call after 15 s, as before, unless a call joined it meanwhile: that call's wait
+ends with the load still running and counts it as failed, since a joiner cannot tell a lost load from a hanging host,
+so the snapshot is asked for again after the minute (with a copy, at the next revalidation). On Node, a load that ends
+well after the wait still sets the copy; on Workers it may not get to. Tests: the hanging-host case (calls a wait
+apart neither wait nor ask again until the minute is over), a lost starter restarted after the wait, a late success
+setting the copy, a copy kept until the next revalidation, and the shorter wait; waits are read from the timers set,
+not the clock, and each part fails its test when changed.
