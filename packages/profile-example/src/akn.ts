@@ -67,7 +67,8 @@ export interface AknSummary {
   text: string;
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+// No prototype: `&constructor;` and the like are not entities.
+const ENTITIES: Readonly<Record<string, string>> = Object.assign(Object.create(null), { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " });
 
 export function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, ref: string) => {
@@ -92,7 +93,9 @@ const attr = (xml: string, element: string, attribute: string): string | undefin
 export function summarize(xml: string): AknSummary {
   const metaEnd = xml.indexOf("</an:meta>");
   const body = metaEnd >= 0 ? xml.slice(metaEnd + "</an:meta>".length) : xml;
-  const text = decodeEntities(body.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+  // Tags end in ">": searched only up to the last one, so that many "<" with no ">" after them cost linear time.
+  const end = body.lastIndexOf(">") + 1;
+  const text = decodeEntities(body.slice(0, end).replace(/<[^>]*>/g, " ") + body.slice(end)).replace(/\s+/g, " ").trim();
   return {
     name: attr(xml, "FRBRname", "value"),
     subtype: attr(xml, "FRBRsubtype", "value"),

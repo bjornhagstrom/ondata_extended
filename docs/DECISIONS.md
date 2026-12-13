@@ -2148,3 +2148,23 @@ is a deviation (D24):
 Tests: `client.test.ts` (five new), `guards.test.ts` (two new, one using Node's resolver on IP literals, which
 makes no network call) and `login.test.ts` (one new; one form made longer to stay over the new cap). Each part fails
 a test when removed.
+
+## 2026-12-13: HTML text from upstreams is read in linear time, without prototype entities
+
+Finding 22 of the external review (Antigravity, 2026-12-13; checked against the code), in our own profiles:
+
+- **Entities**: `decodeEntities` in `profile-skos/src/text.ts` and `profile-example/src/akn.ts` looked names up on a
+  plain object, so `&constructor;` became the text of a function. The tables have no prototype now; such names stay
+  as written.
+- **Quadratic expressions**: `htmlToText` (SKOS notes, snapshot notes, the change tools' previews) used regular
+  expressions that a backtracking engine runs in quadratic time on many openings with no end (`<a href` repeated:
+  0.2 s at 56 kB, about a minute at 1 MB, against an upstream answer cap of several MB). The script and style removal
+  and the link step are now scans with indexes found once; the tag steps run only up to the last ">" (a tag ends
+  there). The output is the same: a test compares it with the old expressions on 20,000 random inputs, and the old
+  expressions are kept in the test as the reference. The change tools' `markupOf` and the example profile's tag strip
+  get the same bound.
+- **Not changed**: the example profile's `attr` lookup (`<an:${element}\b[^>]*...`) reads metadata of files from one
+  fixed repository; `core/src/sparql.ts` strips tags in the SPARQL query check, inherited from the original.
+
+Tests: `text.test.ts` (four, new) and `akn.test.ts` (two new). Each part fails a test when removed or changed, except
+two changes that cannot change a result (a quote or a "<" is never a ">").

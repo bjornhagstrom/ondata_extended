@@ -181,8 +181,9 @@ function titleOf(op: string): string {
   return Object.hasOwn(OP_TITLES, op) ? OP_TITLES[op as ChangeOperation["op"]] : "Change";
 }
 
-/** The tags of an HTML text with their attributes, in order: what `htmlToText` leaves out. */
-const markupOf = (html: string): string => (html.match(/<[^>]*>/g) ?? []).join("");
+/** The tags of an HTML text with their attributes, in order: what `htmlToText` leaves out. Searched only up to the
+ * last ">" (a tag ends there), so that many "<" with no ">" after them cost linear time. */
+const markupOf = (html: string): string => (html.slice(0, html.lastIndexOf(">") + 1).match(/<[^>]*>/g) ?? []).join("");
 
 function changeMarkdown(ctx: EngineContext, c: ProposedChange, texts: AdapterTexts | undefined): string {
   const o = ctx.output;
