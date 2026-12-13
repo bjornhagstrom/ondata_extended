@@ -2208,3 +2208,28 @@ own code:
 Tests: `skosmos.test.ts` (one new, one extended), `kb.test.ts` (three cases), `profile.test.ts` (the base URL's
 fragment), `sparql.test.ts` (a path of two steps), `change-tools.test.ts` and `converter.test.ts` (one new each). Each
 part fails a test when removed.
+
+## 2026-12-14: Test hygiene and check scripts from the external review
+
+Findings 31.6, 31.5, 31.1 and 29 of the external review (Antigravity, 2026-12-13; checked against the code):
+
+- **A real DNS lookup in a test** (`host-example/tests/host.test.ts`): the logging test loads fresh modules and stubbed
+  `fetch` only, so the core's DNS check looked up `api.github.com` (failing offline). The fresh core now gets a DNS
+  stub, and the test checks that the lookup went to it.
+- **Loops that could check nothing** (`profile-skos/tests/profile.test.ts`): three loops over limits skipped a limit
+  when a condition was not met and asserted nothing about how many limits they checked, so an answer that never met it
+  passed. Each now counts what it checked and requires most of the limits it does today (308, 76 and 337).
+- **The `rateLimit: false` bypass** (`core/tests/client.test.ts`): ondata's test of it in `rate-limiter.test.ts` never
+  calls the HTTP client. It stays as ported; a core test now sends such a request through an exhausted limiter. (The
+  CKAN profile's `fetch.test.ts` already failed without the bypass.)
+- **Check scripts** (`scripts/check-boundaries.mjs`, `scripts/check-worker-bundle.mjs`): the boundary check saw
+  only `@ondata-extended/profile-*` names, not a relative path into another package; not a dynamic import of a template
+  literal; Node imports only in the core, not in the profiles; and it let any line of core code with "ondata's" in a
+  comment name a backend. It now resolves relative imports to their package, reads a template literal without a
+  placeholder as a literal, checks the profiles' `src` for Node imports too, and exempts only comment lines that cite
+  the origin. None of these found a violation in today's code. The Worker bundle check left its temporary folder
+  behind on failure (`process.exit` inside `try`); it now sets the exit code and stops, so `finally` runs.
+
+Tests: `client.test.ts` (one new), `host.test.ts` and `profile.test.ts` (changed). The scripts have no tests; each
+change was checked by planting a violation of every kind (the old boundary check found one of six, the new one all),
+and the Worker check's failure path by forcing it (exit 1, no folder left).

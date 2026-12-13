@@ -38,7 +38,9 @@ try {
   const staticNode = code.match(/(?:from|import)\s*["'](node:[^"']+|express|undici)["']/g);
   if (staticNode) {
     console.error(`${entry}: Worker bundle imports Node-only modules statically: ${[...new Set(staticNode)].join(", ")}`);
-    process.exit(1);
+    // Not process.exit: the finally block below must still remove the temporary folder.
+    process.exitCode = 1;
+    break;
   }
   console.log(`Worker bundle OK (${entry}): ${(code.length / 1024).toFixed(0)} KiB minified.`);
   }

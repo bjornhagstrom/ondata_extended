@@ -33,6 +33,10 @@ describe("worker routes", () => {
     // A fresh module: the Worker keeps one engine per isolate, built from the first /mcp request's env.
     vi.resetModules();
     const fresh = (await import("../src/worker.js")).default;
+    // The fresh modules' core, so its DNS check gets a stub too and the test makes no network call.
+    const core = await import("@ondata-extended/core");
+    const lookups: string[] = [];
+    core.__setDnsResolverForTests(async (host: string) => { lookups.push(host); return [{ address: "93.184.216.34", family: 4 }]; });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const seen: (string | null)[] = [];
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
@@ -44,7 +48,9 @@ describe("worker routes", () => {
       expect(JSON.stringify(await res.json())).toContain("emend");
     } finally {
       vi.unstubAllGlobals();
+      core.__setDnsResolverForTests(null);
     }
+    expect(lookups).toEqual(["api.github.com"]);
     expect(seen).toEqual(["Bearer ghp_secretvalue"]); // the token reached the engine and the request
     const lines = log.mock.calls.map((c) => c.map(String).join(" ")).join("\n");
     expect(lines).toContain("akn_list_files");
