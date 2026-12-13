@@ -1984,3 +1984,23 @@ of our own that the rows carry the feed. The parity recordings were made at `fd4
 a `bill-progress` call on our side may send at most that one unrecorded request, to dati.senato.it only; the lookup then fails and the observation must equal
 the original's. Re-recording at a newer commit would replace this exception when the port's baseline moves. The
 `documents` half of #121 waits for that tool's round.
+
+## 2026-12-13: upstream watch baselines moved (issue #1)
+
+Every change in the two watched repositories up to their heads on 2026-12-13 is now ported, noted or dismissed, so
+the baselines in `scripts/upstream-watch.json` move.
+
+- **ondata/ckan-mcp-server: `c3d7dc0` → `9f8c4d3`.** The code changes of `c3d7dc0..619089c` are ported as D18 to D22
+  (entries 2026-12-11 and 2026-12-12). `619089c..9f8c4d3` holds only `chore(data):` commits, which the watch ignores.
+- **ondata/italianparliament-mcp: `fd46810` → `a3e438b`** (v0.39.1). The hold of 2026-11-14 ("nothing more on the
+  parliament for now") ended when Björn asked for #130 and #121 on 2026-12-12.
+  - Ported: `fd77cba` (#130) as P14, and the `bill-progress` half of `a8384ff` (#121) as P15.
+  - Noted, not ported: the `documents` half of `a8384ff` (`docRssUrl`, the `rss_url` column), with that tool's round.
+  - Noted, not ported: `42b6019` (#128) serves `/.well-known/openai-apps-challenge` from a secret, for listing ondata's
+    deployment in OpenAI's plugin directory. Without the secret it answers 404, as our Worker does for that path. It
+    belongs to a deployment that is listed there; port it when one of ours is.
+  - Dismissed: `5ebcc84` and `3699753` (#117, v0.38.1), the original's own record/replay of SPARQL fixtures and its
+    CI; the port has its own recordings (`docs/parliament-port.md`).
+  - Dismissed: `86c6256`, `dcc1c11`, `3d07ad4`, `9d4c4f7` (#123 to #127), a Claude plugin with a remote connector
+    and a skill: packaging for ondata's distribution, not the server.
+  - Dismissed: releases `d5bb96d` and `a3e438b` (version and notes) and docs-only commits.
