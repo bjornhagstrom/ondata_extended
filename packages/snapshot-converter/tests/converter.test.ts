@@ -144,6 +144,43 @@ describe("from triples to snapshot lines", () => {
     expect(counts).toMatchObject({ concepts: 2, unreadable: 2, linksDropped: 2 });
   });
 
+  it("builds each scheme from what was read, whatever was built before, and drops a link to itself once", () => {
+    const n = (v: string) => ({ termType: "NamedNode" as const, value: v });
+    const lit = (v: string) => ({ termType: "Literal" as const, value: v, language: "en" });
+    const S = "http://www.w3.org/2004/02/skos/core#";
+    const TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+    const [one, two] = [`${V}one`, `${V}two`];
+    const read = () => {
+      const c = new SkosCollector();
+      for (const s of [one, two]) c.add(n(s), n(TYPE), n(`${S}ConceptScheme`));
+      const concept = (id: string, ...schemes: string[]) => {
+        c.add(n(`${V}${id}`), n(TYPE), n(`${S}Concept`));
+        c.add(n(`${V}${id}`), n(`${S}prefLabel`), lit(id));
+        for (const s of schemes) c.add(n(`${V}${id}`), n(`${S}inScheme`), n(s));
+      };
+      concept("y", one, two);
+      concept("x", one);
+      concept("z", two);
+      c.add(n(`${V}x`), n(`${S}broader`), n(`${V}y`));
+      c.add(n(`${V}z`), n(`${S}related`), n(`${V}y`));
+      c.add(n(`${V}z`), n(`${S}broader`), n(`${V}z`));
+      c.add(n(`${V}y`), n(`${S}topConceptOf`), n(one));
+      c.add(n(one), n(`${S}hasTopConcept`), n(`${V}y`));
+      return c;
+    };
+    const fresh = read().build({ scheme: two });
+    const c = read();
+    const first = c.build({ scheme: one });
+    expect(first.lines.find((l) => l.uri === `${V}y`)).toMatchObject({ narrower: [`${V}x`], topConceptOf: [one] });
+    expect(first.counts.linksDropped).toBe(0);
+    const second = c.build({ scheme: two });
+    expect(second).toEqual(fresh);
+    expect(second.lines.find((l) => l.uri === `${V}y`)).toEqual({ uri: `${V}y`, prefLabel: { en: "y" }, related: [`${V}z`], inScheme: [two] });
+    expect(second.lines.find((l) => l.uri === `${V}z`)!.broader).toBeUndefined();
+    expect(second.counts.linksDropped).toBe(1); // z broader z, once
+    expect(c.build({ scheme: one })).toEqual(first);
+  });
+
   it("names a scheme's creator, publisher and licence only by a URI or a text, never by a blank node", () => {
     const c = new SkosCollector();
     const n = (v: string) => ({ termType: "NamedNode" as const, value: v });

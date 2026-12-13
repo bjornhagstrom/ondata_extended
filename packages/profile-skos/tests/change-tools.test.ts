@@ -218,6 +218,18 @@ describe("the change tools", () => {
     expect(text.match(/as stored/g)).toHaveLength(1); // same tags, plain label: text only
   });
 
+  it("shows a change inside a script or style element as stored, though its tags and text stay the same", async () => {
+    handler = () => jsonResponse({ ...PROPOSAL, operations: [
+      { index: 0, op: "replaceNoteSection", conceptId: 18, before: "<script>a()</script><p>X</p>", after: "<script>b()</script><p>X</p>" },
+      { index: 1, op: "replaceNoteSection", conceptId: 18, before: "<STYLE>p{}</STYLE><p>X</p>", after: "<STYLE>p{color:red}</STYLE><p>X</p>" },
+      { index: 2, op: "replaceNoteSection", conceptId: 18, before: "<Style>p{}</Style><p>X</p>", after: "<Style>p{}</Style><p>X</p>" }
+    ] });
+    const { text } = await call(await client(), "vocab_propose_changes", BATCH);
+    expect(text).toContain("<script>b()</script>");
+    expect(text).toContain("p{color:red}");
+    expect(text.match(/as stored/g)).toHaveLength(2); // the third is unchanged
+  });
+
   it("refuses a dry run that does not account for every operation, or cannot be read whole", async () => {
     const answers = [
       { ...PROPOSAL, operations: CHANGES.slice(0, 2) },

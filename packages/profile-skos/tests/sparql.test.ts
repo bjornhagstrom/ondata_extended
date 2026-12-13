@@ -377,6 +377,24 @@ describe("the SPARQL adapter", () => {
     expect(queries("labels").map((q) => (q.match(/<http:\/\/eurovoc\.europa\.eu\//g) ?? []).length).sort((x, y) => y - x)).toEqual([100, 100, 50]);
   });
 
+  it("labels the path and related concepts first when a hub has more narrower concepts than are labelled", async () => {
+    const SKOSNS = "http://www.w3.org/2004/02/skos/core#";
+    const rel = (p: string, o: string) => ({ p: { type: "uri", value: `${SKOSNS}${p}` }, o: { type: "uri", value: `${BASE}${o}` } });
+    overrides.set("concept", () => results(["p", "o"], [
+      { p: { type: "uri", value: `${SKOSNS}inScheme` }, o: { type: "uri", value: SCHEME } },
+      rel("broader", "top"), rel("related", "rel"),
+      ...Array.from({ length: 310 }, (_, i) => rel("narrower", `n${i}`))
+    ]));
+    overrides.set("path", () => results(["a", "b"], [{ a: { type: "uri", value: `${BASE}top` } }]));
+    overrides.set("labels", (q) => results(["r", "l"], [...q.matchAll(/<http:\/\/eurovoc\.europa\.eu\/([^>]+)>/g)]
+      .map((m) => ({ r: { type: "uri", value: `${BASE}${m[1]}` }, l: { type: "literal", value: `L-${m[1]}`, "xml:lang": "en" } }))));
+    const { concept } = await asJson(await client(), "vocab_get_concept", { id: "hub" });
+    expect(concept.path[0]).toMatchObject({ id: "top", prefLabel: "L-top" });
+    expect(concept.related).toEqual([{ id: "rel", uri: `${BASE}rel`, prefLabel: "L-rel", lang: "en" }]);
+    expect(concept.narrower).toHaveLength(310);
+    expect(concept.narrower.filter((r: { prefLabel: string }) => r.prefLabel.startsWith("L-"))).toHaveLength(298);
+  });
+
   it("shows the endpoint without a query string", async () => {
     const { scheme } = await asJson(await client([entry({ endpoint: `${ENDPOINT}?key=secret` })]), "vocab_scheme_info", {});
     expect(scheme.ext.sparql.endpoint).toBe(ENDPOINT);

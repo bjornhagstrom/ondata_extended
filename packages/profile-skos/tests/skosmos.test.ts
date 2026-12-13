@@ -335,6 +335,23 @@ describe("the Skosmos adapter", () => {
     expect(concept.related.find((r: { id: string }) => r.id === "p39975")).toMatchObject({ prefLabel: "datafika\u0161uvdna", lang: "se" });
   });
 
+  it("tags the concept, also as the end of its path, with its label's own language, and an untagged label with none", async () => {
+    const withLabel = (prefLabel: unknown) => () => {
+      const d = JSON.parse(fixture("data-p27202"));
+      for (const n of d.graph) if (n.uri === BIG_DATA) n.prefLabel = prefLabel;
+      return json(JSON.stringify(d));
+    };
+    overrides.set("data", withLabel([{ lang: "fi", value: "massadata" }]));
+    const fi = (await asJson(await client(), "vocab_get_concept", { id: "p27202" })).concept;
+    expect(fi).toMatchObject({ prefLabel: "massadata", lang: "fi" });
+    expect(fi.path.at(-1)).toEqual({ id: "p27202", uri: BIG_DATA, prefLabel: "massadata", lang: "fi" });
+    overrides.set("data", withLabel("big data"));
+    const plain = (await asJson(await client(), "vocab_get_concept", { id: "p27202" })).concept;
+    expect(plain.prefLabel).toBe("big data");
+    expect(plain.lang).toBeUndefined();
+    expect(plain.path.at(-1)).toEqual({ id: "p27202", uri: BIG_DATA, prefLabel: "big data" });
+  });
+
   it("maps a URI to its id by the concept URI base: an id with a slash, a hash URI", async () => {
     const slash = await client([{ id: "yso", baseUrl: REST, ext: { adapter: "skosmos", conceptUriBase: "http://www.yso.fi/onto/", defaultLang: "en" } }]);
     const { concept } = await asJson(slash, "vocab_get_concept", { id: BIG_DATA });
@@ -344,6 +361,11 @@ describe("the Skosmos adapter", () => {
     const hash = await client([{ id: "voc", baseUrl: REST, ext: { adapter: "skosmos", conceptUriBase: "http://ex.org/voc#", defaultLang: "en" } }]);
     expect((await call(hash, "vocab_get_concept", { id: "http://ex.org/voc#c1" })).text).toContain('No concept with id "c1"');
     expect(asked("data")[0].searchParams.get("uri")).toBe("http://ex.org/voc#c1");
+    // The "#" is part of the base: a URI that only shares the text before it belongs elsewhere.
+    requested = [];
+    const longer = await call(hash, "vocab_get_concept", { id: "http://ex.org/vocabulary/10" });
+    expect(longer.text).toContain('does not belong to vocabulary "voc"');
+    expect(requested).toEqual([]);
   });
 
   it("gives a concept outside the URI base its whole URI as id, never another concept's id", async () => {

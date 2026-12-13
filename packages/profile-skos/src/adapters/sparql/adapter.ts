@@ -398,7 +398,8 @@ LIMIT 500`).catch(() => [] as Row[])
       next = parents.get(next)?.[0];
     }
 
-    const linked = [...uris("broader"), ...uris("narrower"), ...uris("related"), ...chain];
+    // Narrower last: a hub concept may have more than MAX_LINKED of them, and the path and related concepts keep their labels.
+    const linked = [...uris("broader"), ...chain, ...uris("related"), ...uris("narrower")];
     const names = await labelsOf(ctx, instance, linked);
     const refsOf = (prop: string) => uris(prop).map((u) => ref(instance, u, names.get(u)));
     const pref = pick(own("prefLabel"), lang);

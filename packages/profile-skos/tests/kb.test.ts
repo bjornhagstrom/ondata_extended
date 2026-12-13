@@ -382,7 +382,10 @@ describe("an unlisted address, by its shape", () => {
       "http://id.kb.se/term/sao",
       "https://id.kb.se.example.org/term/sao",
       "https://api.finto.fi/rest/v1/yso/search",
-      "https://api.finto.fi/rest/v1/yso/?lang=en"
+      "https://api.finto.fi/rest/v1/yso/?lang=en",
+      "https://api.finto.fi/rest/v1/yso?",
+      "https://api.finto.fi/rest/v1/yso#top",
+      "https://api.finto.fi/rest/v1/yso/#"
     ]) expect(of(u), u).toBe("tematres");
   });
 });

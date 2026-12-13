@@ -2181,3 +2181,29 @@ took seconds on, so a regression fails soon. Each part fails a test when removed
 cannot change a result or the time (a quote or a "<" is never a ">"; after a target with no closing quote there is
 no later quote; the link searches shared between the two loops, asked out of order, search again) and the adapter's
 call of `topConceptBase`, which is tested on its own.
+
+## 2026-12-13: Small SKOS and converter fixes from the external review
+
+Findings 23, 25.1-25.3 and 34 of the external review (Antigravity, 2026-12-13; checked against the code), all in our
+own code:
+
+- **Hash concept URI base** (`profile-skos/src/tools.ts`): URIs were compared without their fragment, so a base
+  `http://ex.org/voc#` was a prefix of `http://ex.org/vocabulary/10`, which was then read as id `10` of that vocabulary
+  instead of refused. The fragment, a lone "#" included, is now part of the comparison; a base URL is still compared
+  without one.
+- **SPARQL labels** (`adapters/sparql/adapter.ts`): linked concepts are labelled in one list of at most 300, which put
+  narrower concepts before related ones and the path. A concept with 300 or more narrower concepts left its path and
+  related concepts with ids as labels. The order is now broader, path, related, narrower.
+- **Skosmos** (`adapters/skosmos/adapter.ts`): the concept itself, also as the end of its path, was tagged with the
+  language asked for, even when its label was in another language or untagged; it now carries its label's own
+  language, or none. A REST root followed by a lone "?" or a fragment is no longer recognized as one (the vocabulary
+  would be read from another address), as the KB adapter already did.
+- **Dry run** (`change-tools.ts`): the text of a change leaves out the bodies of script and style elements, so a
+  change inside one showed as no change. When either side has such an element and the two differ, the change is now
+  also shown as stored.
+- **Converter** (`snapshot-converter/src/collect.ts`): `build()` wrote the other side of each link into the gathered
+  data, so a second build for another scheme counted links of the first one as dropped, and a link of a concept to
+  itself was counted twice. The other side is now kept per build, and a link to itself gets none.
+
+Tests: `skosmos.test.ts` (one new, one extended), `kb.test.ts` (three cases), `sparql.test.ts`, `change-tools.test.ts`
+and `converter.test.ts` (one new each). Each part fails a test when removed.

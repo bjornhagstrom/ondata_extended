@@ -202,8 +202,11 @@ function changeMarkdown(ctx: EngineContext, c: ProposedChange, texts: AdapterTex
   const after = c.after !== undefined ? htmlToText(c.after) : undefined;
   if (before !== undefined) md += `\n**Before**\n\n${o.wrapUntrusted(before)}\n`;
   if (after !== undefined) md += `\n**After**\n\n${o.wrapUntrusted(after)}\n`;
-  // The text above hides markup; when the markup written differs from the markup replaced, show it as stored.
-  if (c.after !== undefined && markupOf(c.after) !== markupOf(c.before ?? "")) {
+  // The text above hides markup, and the bodies of script and style elements; when the markup written differs from the
+  // markup replaced, or either side has such an element and the two differ at all, show it as stored.
+  const hidden = (html: string) => /<(script|style)\b/i.test(html);
+  const before0 = c.before ?? "";
+  if (c.after !== undefined && (markupOf(c.after) !== markupOf(before0) || (c.after !== before0 && (hidden(c.after) || hidden(before0))))) {
     if (before !== undefined && before === after) md += "\nThe text reads the same; only its markup changes.\n";
     md += `\n**After, as stored (markup included)**\n\n${o.wrapUntrusted(c.after)}\n`;
   }

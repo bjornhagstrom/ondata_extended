@@ -79,14 +79,16 @@ export class ForeignConceptUriError extends Error {
 
 /**
  * Host (lower case) and the rest of a URL with repeated slashes in the path collapsed, without the scheme: http and https
- * forms of a concept URI name the same concept. Null if not a URL.
+ * forms of a concept URI name the same concept. The fragment is kept, a lone "#" included, so a hash concept URI base
+ * ("http://ex.org/voc#") is no prefix of ".../vocabulary/10". Null if not a URL.
  */
 function normalized(u: string | undefined): string | null {
   if (!u) return null;
   try {
     const url = new URL(u.trim());
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    return `//${url.host.toLowerCase()}${url.pathname.replace(/\/{2,}/g, "/")}${url.search}`;
+    const hash = url.hash || (u.trim().endsWith("#") ? "#" : "");
+    return `//${url.host.toLowerCase()}${url.pathname.replace(/\/{2,}/g, "/")}${url.search}${hash}`;
   } catch {
     return null;
   }
@@ -98,7 +100,7 @@ function normalized(u: string | undefined): string | null {
  */
 function prefixesOf(baseUrl: string, conceptUriBase?: string): string[] {
   const out: string[] = [];
-  const base = normalized(baseUrl);
+  const base = normalized(baseUrl)?.replace(/#.*$/, "") ?? null;
   if (base) out.push(base.endsWith("/") ? base : `${base}/`);
   const concept = normalized(conceptUriBase);
   if (concept) out.push(concept);
