@@ -90,27 +90,27 @@ function firstAtOrAfter(list: readonly number[], at: number): number {
  * quote of either kind, the opening tag to the next ">" after it, the label to the first `</a>` after that.
  */
 function linksAsText(s: string, render: (href: string, label: string) => string): string {
-  // Every `href` that leads to a complete link, wherever its opening tag starts: where it is, where its target starts
-  // and ends, where its label starts, and the end tag. Text is cut only for a link rendered. Each search below is
-  // asked in rising order: an href's target starts after the one before it, so its quote, ">" and end tag do too.
-  const at: number[] = [], valueStarts: number[] = [], valueEnds: number[] = [], labelStarts: number[] = [];
-  const endStarts: number[] = [], endEnds: number[] = [];
-  const quote = searcher(s, /["']/g), gt = searcher(s, />/g), endTag = searcher(s, /<\/a\s*>/gi);
-  const href = /\bhref/gi, rest = /\s*=\s*["']/y;
-  for (let h = href.exec(s); h; h = href.exec(s)) {
-    rest.lastIndex = href.lastIndex;
-    if (!rest.test(s)) continue;
-    const valueStart = rest.lastIndex;
-    const q = quote(valueStart);
-    if (!q) continue;
-    const g = gt(q.start + 1);
-    if (!g) continue;
-    const e = endTag(g.end);
-    if (!e) continue;
-    at.push(h.index); valueStarts.push(valueStart); valueEnds.push(q.start); labelStarts.push(g.end);
-    endStarts.push(e.start); endEnds.push(e.end);
-  }
-  const open = /<a\b/gi, tagEnd = searcher(s, />/g);
+  const rest = /\s*=\s*["']/y;
+  // Where an href's target starts, its quote, the ">" after it and the end tag after that. Asked in rising order: an
+  // href's target starts after the one before it, so its quote, ">" and end tag do too.
+  const linkOf = () => {
+    const quote = searcher(s, /["']/g), gt = searcher(s, />/g), endTag = searcher(s, /<\/a\s*>/gi);
+    return (hrefEnd: number) => {
+      rest.lastIndex = hrefEnd;
+      if (!rest.test(s)) return null;
+      const valueStart = rest.lastIndex;
+      const q = quote(valueStart);
+      const g = q && gt(q.start + 1);
+      const e = g && endTag(g.end);
+      return e ? { valueStart, valueEnd: q.start, labelStart: g.end, end: e } : null;
+    };
+  };
+  // Every `href` that leads to a complete link, wherever its opening tag starts: only its position is kept (one
+  // number each), and the link is found again for an href that is rendered.
+  const at: number[] = [];
+  const href = /\bhref/gi, complete = linkOf();
+  for (let h = href.exec(s); h; h = href.exec(s)) if (complete(href.lastIndex)) at.push(h.index);
+  const open = /<a\b/gi, tagEnd = searcher(s, />/g), rendered = linkOf();
   let out = "", from = 0;
   for (let m = open.exec(s); m; m = open.exec(s)) {
     const limit = tagEnd(open.lastIndex)?.start ?? s.length;
@@ -118,8 +118,9 @@ function linksAsText(s: string, render: (href: string, label: string) => string)
     const after = firstAtOrAfter(at, limit);
     const i = (after < 0 ? at.length : after) - 1;
     if (i < 0 || at[i] < open.lastIndex) continue;
-    out += s.slice(from, m.index) + render(s.slice(valueStarts[i], valueEnds[i]), s.slice(labelStarts[i], endStarts[i]));
-    from = open.lastIndex = endEnds[i];
+    const link = rendered(at[i] + 4)!;
+    out += s.slice(from, m.index) + render(s.slice(link.valueStart, link.valueEnd), s.slice(link.labelStart, link.end.start));
+    from = open.lastIndex = link.end.end;
   }
   return out + s.slice(from);
 }
