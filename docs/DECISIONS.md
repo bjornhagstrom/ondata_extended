@@ -2098,12 +2098,18 @@ ecosystem profile, all deployed:
   ckan_dcat_json plugins" became "dcatrdfharvester and the ckandcatjson". `_` emphasis is now removed only at a
   word's edge; `*` as before.
 - **An exact plugin or package name was not always first**, as the search's own description promises: hits were
-  ordered by matched words before the exact-name bonus. An exact match now sorts first. Before/after over every plugin
+  ordered by matched words, then score, and the exact-name bonus (+20) could lose to more matched words or to another
+  hit's bonus for portals using it. An exact match now sorts first. Before/after over every plugin
   and package name in the index (3,426): 4 answers change, each now led by the exact match (e.g. `ckanext-rdf` gives
   `okfn/ckanext-rdf`, not `ckan/ckanext-dcat`).
 - **README lookups were not cached when README.md is missing**: the core client caches 2xx answers only, so a
   repository with README.rst or no README was asked again on every call (2 or 3 GitHub requests). The outcome (found,
-  none, no prose) is now kept a day in the engine cache, as the README itself; GitHub not answering is not kept.
+  none, no prose) is now kept a day in the engine cache, as the README itself; GitHub not answering is not kept. A
+  kept outcome counts as a cache hit in the log line. Its key carries a version of the opening's reader, raised when
+  the reader changes, as an outcome no longer recomputes from the cached README on each call. An outcome computed from
+  a README the HTTP cache already held may stand up to about two days after GitHub served it.
+- **Not checked**: the README openings before and after over real READMEs (only the cases in the tests); the cleaner
+  now also keeps the underscores of bare rst references (`CKAN_ and Solr_`), which it removed by accident.
 
 Tests: data.test.ts (two new) and contract.test.ts (one new); each fix fails its test when removed.
 

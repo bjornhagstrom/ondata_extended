@@ -76,7 +76,7 @@ describe("search", () => {
 });
 
 describe("search: an exact plugin or package name first", () => {
-  // Review 2026-12-13 (Antigravity, checked; 4 of 3,612 names in the real index): an exact match came after
+  // Review 2026-12-13 (Antigravity, checked; 4 of the 3,426 plugin and package names in the real index): an exact match came after
   // repositories that matched more of the query's words.
   it("puts the exact match first, whatever else matches more words", () => {
     const base = I.extensions[0];
