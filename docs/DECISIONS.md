@@ -2040,3 +2040,14 @@ unchanged, so CKAN answers stay as ondata's.
   SPARQL; AGROVOC's full file was not converted again for this change.
 - **Tests**: converter.test.ts (47): the AGROVOC-shaped sample's definition now read, and a Turtle sample with named and
   blank note resources, before and after the concept, one shared by two concepts, two without text, and `--lang`.
+
+## 2026-12-13: The login reads a form only up to its cap
+
+An external review (Antigravity, 2026-12-13; checked against the code) found that the login's form reader read the
+whole body before checking it against `MAX_FORM` (16,384 characters). The register, authorize and token routes are
+open to anyone, so a client without the password could make a Worker hold a body up to the platform's request limit
+(about 100 MB on Cloudflare) in an isolate of 128 MB. The reader now refuses a declared `Content-Length` over
+`MAX_FORM` bytes of UTF-8 (four times the character cap) without reading, and otherwise stops reading and cancels the
+body once it passes that many bytes; the character check after decoding is unchanged. A form within the cap is read
+as before, so no answer changes for a client that sends one. Tested with a streamed body of 100 MB, with and without a
+declared length (each check fails its test when removed).

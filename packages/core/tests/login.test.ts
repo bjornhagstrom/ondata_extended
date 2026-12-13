@@ -399,6 +399,35 @@ describe("a service behind a login", () => {
     expect(big.status).toBe(401);
   });
 
+  // Review 2026-12-13 (Antigravity, verified): the body was read whole before its size was checked, so a client with
+  // no password could make the Worker hold up to the platform's request limit (about 100 MB) in memory.
+  it("reads a form only up to its cap, and not at all when the declared length is over it", async () => {
+    const h = handler();
+    const endless = (pulled: { bytes: number }, headers: Record<string, string> = {}) => new Request(`${ORIGIN}/guarded/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+      body: new ReadableStream<Uint8Array>({
+        pull(c) {
+          if (pulled.bytes >= 100 * 1024 * 1024) return c.close();
+          pulled.bytes += 1024 * 1024;
+          c.enqueue(new Uint8Array(1024 * 1024).fill(0x61));
+        }
+      }),
+      duplex: "half"
+    } as RequestInit);
+    const streamed = { bytes: 0 };
+    const r1 = await h.fetch(endless(streamed), ENV);
+    expect((await r1.json()).error).toBe("invalid_request");
+    expect(streamed.bytes).toBeLessThanOrEqual(2 * 1024 * 1024); // the first chunk is over the cap; one more may be queued
+    const declared = { bytes: 0 };
+    const r2 = await h.fetch(endless(declared, { "content-length": String(100 * 1024 * 1024) }), ENV);
+    expect((await r2.json()).error).toBe("invalid_request");
+    expect(declared.bytes).toBeLessThanOrEqual(1024 * 1024); // a stream may pull once before it is cancelled
+    // A form under the cap is still read whole.
+    const ok = await tokens(h, { grant_type: "refresh_token", refresh_token: "x".repeat(10_000) });
+    expect(ok.body.error).not.toBe("invalid_request"); // read, then refused for its content
+  });
+
   it("issues a client id it accepts, at the largest registration it allows", async () => {
     const h = handler();
     const uris = Array.from({ length: 10 }, (_, i) => `https://client.example/${String(i).padStart(2, "0")}${"p".repeat(480)}`);
