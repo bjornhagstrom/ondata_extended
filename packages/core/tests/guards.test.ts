@@ -207,6 +207,18 @@ describe('assertHostnameResolvesSafe', () => {
     await expect(assertHostnameResolvesSafe('metadata.evil')).rejects.toThrow('private/internal');
   });
 
+  it('asks the resolver for an IPv6 literal without the brackets URL.hostname keeps', async () => {
+    const asked: string[] = [];
+    __setDnsResolverForTests(async (h) => { asked.push(h); return [{ address: '2606:4700:4700::1111', family: 6 }]; });
+    await expect(assertHostnameResolvesSafe(new URL('https://[2606:4700:4700::1111]/').hostname)).resolves.toBeUndefined();
+    expect(asked).toEqual(['2606:4700:4700::1111']);
+  });
+
+  it('resolves a bracketed IPv6 literal with the real resolver (Node), and refuses a private one', async () => {
+    await expect(assertHostnameResolvesSafe('[2606:4700:4700::1111]')).resolves.toBeUndefined();
+    await expect(assertHostnameResolvesSafe('[::1]')).rejects.toThrow('private/internal');
+  });
+
   it('fails CLOSED when DNS resolution errors (does not proceed)', async () => {
     __setDnsResolverForTests(async () => { throw new Error('ENOTFOUND'); });
     await expect(assertHostnameResolvesSafe('unresolvable.example')).rejects.toThrow('failing closed');

@@ -344,6 +344,25 @@ describe("a service behind a login", () => {
     }
   });
 
+  it("counts a redirect address in bytes, so that ten of the longest still give a client id that works", async () => {
+    const h = handler();
+    const reg = (uris: string[]) => h.fetch(new Request(`${ORIGIN}/guarded/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ redirect_uris: uris }) }), ENV);
+    const prefix = "https://client.example/";
+    // 512 bytes is the limit: in ASCII 512 characters; "é" takes two bytes, "€" three.
+    expect((await reg([prefix + "p".repeat(512 - prefix.length)])).status).toBe(201);
+    expect((await reg([prefix + "p".repeat(513 - prefix.length)])).status).toBe(400);
+    expect((await reg([prefix + "€".repeat(Math.ceil((512 - prefix.length) / 3) + 1)])).status).toBe(400);
+    const longest = Array.from({ length: 10 }, (_, i) => `${prefix}${i}${"€".repeat(Math.floor((511 - prefix.length) / 3))}`);
+    const res = await reg(longest);
+    expect(res.status).toBe(201);
+    const clientId = ((await res.json()) as { client_id: string }).client_id;
+    expect(clientId.length).toBeLessThanOrEqual(16_384);
+    const auth = await h.fetch(form("/guarded/authorize", { ...(await authParams(clientId, { redirect_uri: longest[9] })), password: PASSWORD }), ENV);
+    const code = new URL(auth.headers.get("location")!).searchParams.get("code")!;
+    const t = await tokens(h, { grant_type: "authorization_code", code, redirect_uri: longest[9], client_id: clientId, code_verifier: VERIFIER });
+    expect(t.status).toBe(200);
+  });
+
   it("switches the service off, with one warning that names no value, when its login is not set up", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     for (const env of [{ ...ENV, PW: "too short" }, { ...ENV, PW: undefined }, { ...ENV, SIGN: "short" }, { ...ENV, SIGN: `${SIGNING}.` }]) {
@@ -392,7 +411,7 @@ describe("a service behind a login", () => {
     expect((await h.fetch(new Request(`${ORIGIN}/guarded/register`), ENV)).status).toBe(405);
     expect((await h.fetch(new Request(`${ORIGIN}/guarded/authorize`, { method: "PUT" }), ENV)).status).toBe(405);
     expect((await h.fetch(form("/guarded/token", { grant_type: "refresh_token", refresh_token: "x".repeat(20_000) }), ENV)).body).toBeTruthy();
-    expect((await tokens(h, { grant_type: "refresh_token", refresh_token: "x".repeat(20_000) })).body.error).toBe("invalid_request");
+    expect((await tokens(h, { grant_type: "refresh_token", refresh_token: "x".repeat(40_000) })).body.error).toBe("invalid_request");
     expect((await h.fetch(mcp("/guarded/mcp", "a".repeat(20_000)), ENV)).status).toBe(401);
     const clientId = await registerClient(h);
     const big = await h.fetch(form("/guarded/authorize", { ...(await authParams(clientId)), password: "p".repeat(2000) }), ENV);

@@ -78,9 +78,10 @@ const SIGNING_SECRET = /^[A-Za-z0-9_-]{32,256}$/;
 const CODE_SECONDS = 120;
 const DEFAULT_ACCESS_SECONDS = 3600;
 const DEFAULT_REFRESH_IDLE_SECONDS = 90 * 24 * 3600;
-const MAX_FORM = 16_384;
 const MAX_PASSWORD = 1024;
 const MAX_TOKEN = 16_384;
+// A token request carries a code and the client id the code holds, each up to MAX_TOKEN, and a redirect address.
+const MAX_FORM = 2 * MAX_TOKEN + 4096;
 // Small enough that a client id holding all its addresses, and a code holding that id, stay under MAX_TOKEN.
 const MAX_REDIRECT_URIS = 10;
 const MAX_URI = 512;
@@ -233,7 +234,9 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** A redirect address a client may register: HTTPS, or HTTP to this machine (a command-line client), no fragment. */
 function allowedRedirect(uri: unknown, hosts: readonly string[] | undefined): uri is string {
-  if (typeof uri !== "string" || uri.length > MAX_URI) return false;
+  // Counted as it is stored in the client id: UTF-8 bytes of the JSON string, so that ten addresses of any
+  // characters still fit under MAX_TOKEN (UTF-16 units let a non-ASCII address take three times the room).
+  if (typeof uri !== "string" || enc.encode(JSON.stringify(uri)).length - 2 > MAX_URI) return false;
   let u: URL;
   try {
     u = new URL(uri);
