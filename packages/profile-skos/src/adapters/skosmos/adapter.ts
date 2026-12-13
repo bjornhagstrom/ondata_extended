@@ -178,7 +178,8 @@ export const skosmosAdapter: VocabularyAdapter = {
 
   // A vocabulary's REST root: …/rest/v1/<vocabulary>/. Read by its address, it has no concept URI base, so its concepts
   // are named by their whole URIs.
-  recognizes: (url) => /\/rest\/v1\/[^/]+\/?$/.test(url.pathname) && !url.search,
+  // Not with a query or a fragment (even a lone "?" or "#"): the vocabulary would be read from another address.
+  recognizes: (url) => /\/rest\/v1\/[^/]+\/?$/.test(url.pathname) && !/[?#]/.test(url.href),
 
   async schemeInfo(ctx, instance): Promise<SchemeInfo> {
     // In the instance's language when it names one (the title of the source line of every answer); else the default.
@@ -255,10 +256,10 @@ export const skosmosAdapter: VocabularyAdapter = {
     const created = plain(node["dct:created"]);
     const modified = plain(node["dct:modified"]);
 
-    const self = ref(instance, uri, pref?.value, lang);
+    // Tagged with the label's own language (the wanted one may be missing), none for an untagged label.
+    const self = ref(instance, uri, pref?.value, pref?.lang);
     return {
       ...self,
-      ...(pref?.lang ? { lang: pref.lang } : {}),
       altLabels: labels(node.altLabel),
       hiddenLabels: labels(node.hiddenLabel),
       notes,

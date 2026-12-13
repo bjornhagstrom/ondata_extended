@@ -1308,6 +1308,13 @@ describe("concept URIs", () => {
     for (const url of requested) expect(url.startsWith(`${H}/a/b/`), url).toBe(true);
   });
 
+  it("compares a base URL without its fragment, so a hash in it never makes the vocabulary's own URIs foreign", async () => {
+    const own: InstanceEntry<VocabExt>[] = [{ id: "frag", baseUrl: "https://frag.example/v/#top", ext: { adapter: "tematres" } }];
+    const r = await md(await client({ VOCAB_ALLOWED_DOMAINS: "frag.example" }, own), "vocab_get_concept", { id: "https://frag.example/v/xml.php?schema=skos&term_id=3" });
+    expect(r.text).not.toContain("does not belong");
+    expect(requested.length).toBeGreaterThan(0);
+  });
+
   it("matches a concept URI base on another host exactly as given (a ?tema= form), whatever the scheme", async () => {
     const own: InstanceEntry<VocabExt>[] = [
       { id: "plain", baseUrl: "https://plain.example/v/", ext: { adapter: "tematres" } },

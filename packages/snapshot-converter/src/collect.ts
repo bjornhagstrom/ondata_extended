@@ -350,11 +350,14 @@ export class SkosCollector {
       kept.set(uri, g);
     }
 
-    // Links within the file only, each hierarchy and relation filled from both sides.
+    // Links within the file only, each hierarchy and relation filled from both sides. The other side goes into a map of
+    // this build, not into the gathered data, so a second build (another scheme) starts from what was read; a link of a
+    // concept to itself gets no other side, so it is dropped (and counted) once.
+    const inverse = new Map<string, Map<string, Set<string>>>();
     const add = (from: string, key: string, to: string) => {
-      const g = kept.get(from);
-      if (!g) return;
-      const links = (g.links ??= new Map());
+      if (from === to || !kept.has(from)) return;
+      let links = inverse.get(from);
+      if (!links) inverse.set(from, (links = new Map()));
       let set = links.get(key);
       if (!set) links.set(key, (set = new Set()));
       set.add(to);
@@ -404,8 +407,8 @@ export class SkosCollector {
           } else line[key] = out;
           continue;
         }
-        const set = g.links?.get(key);
-        if (!set?.size) continue;
+        const set = new Set([...(g.links?.get(key) ?? []), ...(inverse.get(uri)?.get(key) ?? [])]);
+        if (!set.size) continue;
         let values = [...set];
         if ((LINKS as readonly string[]).includes(key)) {
           const inside = values.filter((v) => kept.has(v) && v !== uri);
