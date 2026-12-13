@@ -75,6 +75,18 @@ describe("search", () => {
   });
 });
 
+describe("search: an exact plugin or package name first", () => {
+  // Review 2026-12-13 (Antigravity, checked; 4 of the 3,426 plugin and package names in the real index): an exact match came after
+  // repositories that matched more of the query's words.
+  it("puts the exact match first, whatever else matches more words", () => {
+    const base = I.extensions[0];
+    const other = { ...base, repo: "x/ckanext-rare-tools", package: null, plugins: [], description: "rare tools", topics: [], portals: 50 };
+    const exact = { ...base, repo: "y/something-else", package: "ckanext-rare", plugins: [], description: null, topics: [], portals: 0 };
+    const index = { ...I, extensions: [other, exact] };
+    expect(search("ckanext-rare", {}, index).map((h) => h.extension.repo)).toEqual(["y/something-else", "x/ckanext-rare-tools"]);
+  });
+});
+
 describe("README openings", () => {
   it("builds the raw URL from the repository and file", () => {
     expect(readmeUrl("ckan/ckanext-qa", "README.rst")).toBe("https://raw.githubusercontent.com/ckan/ckanext-qa/HEAD/README.rst");
@@ -93,6 +105,14 @@ describe("README openings", () => {
       "This **extension** adds [a map view](https://example.org) to resources with geographic data.", "", "Second paragraph."
     ].join("\n");
     expect(readmeOpening(md)).toBe("This extension adds a map view to resources with geographic data.");
+  });
+
+  // Review 2026-12-13 (Antigravity, checked): emphasis removal took the underscores out of snake_case plugin names.
+  it("keeps the underscores of snake_case names, and still drops emphasis", () => {
+    expect(readmeOpening("This extension provides the dcat_rdf_harvester and the ckan_dcat_json plugins for CKAN."))
+      .toBe("This extension provides the dcat_rdf_harvester and the ckan_dcat_json plugins for CKAN.");
+    expect(readmeOpening("This _extension_ adds **maps** and __views__ and *more* to resources with geographic data."))
+      .toBe("This extension adds maps and views and more to resources with geographic data.");
   });
 
   it("cuts a long paragraph on a word, and gives null when there is no prose", () => {

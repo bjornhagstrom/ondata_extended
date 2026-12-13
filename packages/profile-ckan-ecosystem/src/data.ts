@@ -155,7 +155,7 @@ export interface Hit {
  * Keyword ranking: each query word scores where it appears (a plugin name or the repository name weighs more than
  * a topic, a topic more than the description), plus a bonus that grows with the log of the portals running it.
  * Hits are ordered by how many query words they match, then score, then portals, then stars. A query that is
- * exactly a plugin or package name puts that plugin's repositories first.
+ * exactly a plugin or package name puts that plugin's repositories first, whatever else matches more words.
  */
 export function search(query: string, filters: SearchFilters = {}, index: EcosystemIndex = current): Hit[] {
   const all = tokens(query);
@@ -163,6 +163,7 @@ export function search(query: string, filters: SearchFilters = {}, index: Ecosys
   const q = words.length ? words : all;
   const exact = query.trim().toLowerCase();
   const hits: Hit[] = [];
+  const exactHits = new Set<Extension>();
   for (const e of index.extensions) {
     if (filters.upkeep && e.upkeep !== filters.upkeep) continue;
     if (filters.family && !e.families.some((f) => f.toLowerCase() === filters.family!.toLowerCase())) continue;
@@ -181,14 +182,17 @@ export function search(query: string, filters: SearchFilters = {}, index: Ecosys
       if (!s && t.length >= 4 && [...name, ...plugins, ...topics, ...desc].some((w) => w.startsWith(t))) s += 1;
       if (s) { matched++; score += s; }
     }
-    if (e.plugins.some((p) => p.toLowerCase() === exact) || e.package?.toLowerCase() === exact) score += 20;
+    if (e.plugins.some((p) => p.toLowerCase() === exact) || e.package?.toLowerCase() === exact) {
+      score += 20;
+      exactHits.add(e);
+    }
     if (!matched && !score) continue;
     // Use counts: an extension many portals run is the likelier answer among equal matches.
     score += 2 * Math.log2(1 + (e.portals ?? 0));
     hits.push({ extension: e, matched, score: Math.round(score * 10) / 10 });
   }
   return hits.sort((a, b) =>
-    b.matched - a.matched || b.score - a.score || (b.extension.portals ?? 0) - (a.extension.portals ?? 0) ||
+    Number(exactHits.has(b.extension)) - Number(exactHits.has(a.extension)) || b.matched - a.matched || b.score - a.score || (b.extension.portals ?? 0) - (a.extension.portals ?? 0) ||
     (b.extension.stars ?? 0) - (a.extension.stars ?? 0) || a.extension.repo.localeCompare(b.extension.repo));
 }
 
@@ -238,7 +242,9 @@ export function readmeOpening(text: string, max = 600): string | null {
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/`([^`]+)`_?/g, "$1")
     .replace(/<[^>]+>/g, "")
-    .replace(/[*_]{1,2}([^*_]+)[*_]{1,2}/g, "$1")
+    // Emphasis: `*` anywhere, `_` only at a word's edge, so snake_case names (dcat_rdf_harvester) keep theirs.
+    .replace(/\*{1,2}([^*]+)\*{1,2}/g, "$1")
+    .replace(/(?<!\w)_{1,2}([^_]+)_{1,2}(?!\w)/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
   const para = paragraphs.map(clean).find((p) => p.length >= 40 && /[a-z]{3}/i.test(p) && !/^(pip|git|cd|python|ckan) /i.test(p));

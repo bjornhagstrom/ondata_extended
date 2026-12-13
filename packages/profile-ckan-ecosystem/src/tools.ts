@@ -110,8 +110,30 @@ type ReadmeResult =
   | { kind: "no-prose" }
   | { kind: "unavailable"; status?: number };
 
+/** How long a README's outcome is kept: a day, as the README itself. */
+export const README_OUTCOME_TTL_SECONDS = 86_400;
+/** Raised when `readmeOpening` changes what it gives, so outcomes kept by the old reader are not used. */
+const README_OUTCOME_VERSION = 1;
+
 /** The README's opening, or why there is none: no README, no prose in it, or GitHub did not give it. */
 async function fetchReadme(e: Extension, ctx: EngineContext): Promise<ReadmeResult> {
+  // The outcome is kept a day, as the README itself: GitHub's 404 for README.md is not cached by the client (it
+  // caches 2xx only), so a repository with README.rst or no README would otherwise be asked again on every call.
+  // GitHub not answering is not kept. The key names the opening's reader, so a change to it is not hidden by a day.
+  const key = ctx.cache.enabled ? await ctx.cache.key(["ecosystem-readme", README_OUTCOME_VERSION, e.repo]) : "";
+  if (key) {
+    const kept = (await ctx.cache.get(key)) as ReadmeResult | undefined;
+    if (kept) {
+      ctx.telemetry.note({ cache_hit: true }); // as a README answered from the HTTP cache is
+      return kept;
+    }
+  }
+  const result = await readReadme(e, ctx);
+  if (key && result.kind !== "unavailable") await ctx.cache.set(key, result, README_OUTCOME_TTL_SECONDS);
+  return result;
+}
+
+async function readReadme(e: Extension, ctx: EngineContext): Promise<ReadmeResult> {
   for (const file of README_FILES) {
     const url = readmeUrl(e.repo, file);
     let res;

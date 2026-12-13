@@ -2088,3 +2088,28 @@ well after the wait still sets the copy; on Workers it may not get to. Tests: th
 apart neither wait nor ask again until the minute is over), a lost starter restarted after the wait, a late success
 setting the copy, a copy kept until the next revalidation, and the shorter wait; waits are read from the timers set,
 not the clock, and each part fails its test when changed.
+
+## 2026-12-13: Ecosystem answers keep snake_case names, rank an exact name first, and keep the README outcome
+
+An external review (Antigravity, 2026-12-13; checked against the code and the real index) found three faults in the
+ecosystem profile, all deployed:
+
+- **README openings lost underscores**: the emphasis rule took `_` pairs anywhere, so "the dcat_rdf_harvester and the
+  ckan_dcat_json plugins" became "dcatrdfharvester and the ckandcatjson". `_` emphasis is now removed only at a
+  word's edge; `*` as before.
+- **An exact plugin or package name was not always first**, as the search's own description promises: hits were
+  ordered by matched words, then score, and the exact-name bonus (+20) could lose to more matched words or to another
+  hit's bonus for portals using it. An exact match now sorts first. Before/after over every plugin
+  and package name in the index (3,426): 4 answers change, each now led by the exact match (e.g. `ckanext-rdf` gives
+  `okfn/ckanext-rdf`, not `ckan/ckanext-dcat`).
+- **README lookups were not cached when README.md is missing**: the core client caches 2xx answers only, so a
+  repository with README.rst or no README was asked again on every call (2 or 3 GitHub requests). The outcome (found,
+  none, no prose) is now kept a day in the engine cache, as the README itself; GitHub not answering is not kept. A
+  kept outcome counts as a cache hit in the log line. Its key carries a version of the opening's reader, raised when
+  the reader changes, as an outcome no longer recomputes from the cached README on each call. An outcome computed from
+  a README the HTTP cache already held may stand up to about two days after GitHub served it.
+- **Not checked**: the README openings before and after over real READMEs (only the cases in the tests); the cleaner
+  now also keeps the underscores of bare rst references (`CKAN_ and Solr_`), which it removed by accident.
+
+Tests: data.test.ts (two new) and contract.test.ts (one new); each fix fails its test when removed.
+
