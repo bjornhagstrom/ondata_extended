@@ -30,6 +30,20 @@ describe("decodeEntities", () => {
   it("decodes named and numeric references and leaves unknown ones", () => {
     expect(decodeEntities("a &amp; b &lt;c&gt; &#171;x&#187; &#xE8; &bogus; &#0;")).toBe("a & b <c> «x» è &bogus; &#0;");
   });
+
+  // Review 2026-12-13 (Antigravity, verified): `&constructor;` gave the text of a function.
+  it("does not take names from the object prototype", () => {
+    expect(decodeEntities("&constructor; &toString; &hasOwnProperty;")).toBe("&constructor; &toString; &hasOwnProperty;");
+  });
+});
+
+describe("summarize on untrusted text", () => {
+  it("strips tags in linear time when many \"<\" have no \">\" after them, and keeps that text", () => {
+    expect(summarize("<an:p>a</an:p> b < c").text).toBe("a b < c");
+    const start = performance.now();
+    summarize("<".repeat(200_000));
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 });
 
 describe("summarize", () => {
