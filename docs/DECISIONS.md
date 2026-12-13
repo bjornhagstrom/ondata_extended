@@ -2192,18 +2192,19 @@ own code:
   instead of refused. The fragment, a lone "#" included, is now part of the comparison; a base URL is still compared
   without one.
 - **SPARQL labels** (`adapters/sparql/adapter.ts`): linked concepts are labelled in one list of at most 300, which put
-  narrower concepts before related ones and the path. A concept with 300 or more narrower concepts left its path and
-  related concepts with ids as labels. The order is now broader, path, related, narrower.
+  narrower concepts before related ones and the path. A concept with 300 or more narrower concepts left its related
+  concepts, and the steps of its path above its direct broader concepts, with ids as labels. The order is now broader, path, related, narrower.
 - **Skosmos** (`adapters/skosmos/adapter.ts`): the concept itself, also as the end of its path, was tagged with the
   language asked for, even when its label was in another language or untagged; it now carries its label's own
   language, or none. A REST root followed by a lone "?" or a fragment is no longer recognized as one (the vocabulary
   would be read from another address), as the KB adapter already did.
 - **Dry run** (`change-tools.ts`): the text of a change leaves out the bodies of script and style elements, so a
   change inside one showed as no change. When either side has such an element and the two differ, the change is now
-  also shown as stored.
+  also shown as stored, and when only such code changes the dry run says so (not "only its markup changes").
 - **Converter** (`snapshot-converter/src/collect.ts`): `build()` wrote the other side of each link into the gathered
   data, so a second build for another scheme counted links of the first one as dropped, and a link of a concept to
   itself was counted twice. The other side is now kept per build, and a link to itself gets none.
 
-Tests: `skosmos.test.ts` (one new, one extended), `kb.test.ts` (three cases), `sparql.test.ts`, `change-tools.test.ts`
-and `converter.test.ts` (one new each). Each part fails a test when removed.
+Tests: `skosmos.test.ts` (one new, one extended), `kb.test.ts` (three cases), `profile.test.ts` (the base URL's
+fragment), `sparql.test.ts` (a path of two steps), `change-tools.test.ts` and `converter.test.ts` (one new each). Each
+part fails a test when removed.

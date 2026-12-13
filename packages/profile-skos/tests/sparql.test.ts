@@ -382,17 +382,21 @@ describe("the SPARQL adapter", () => {
     const rel = (p: string, o: string) => ({ p: { type: "uri", value: `${SKOSNS}${p}` }, o: { type: "uri", value: `${BASE}${o}` } });
     overrides.set("concept", () => results(["p", "o"], [
       { p: { type: "uri", value: `${SKOSNS}inScheme` }, o: { type: "uri", value: SCHEME } },
-      rel("broader", "top"), rel("related", "rel"),
+      rel("broader", "mid"), rel("related", "rel"),
       ...Array.from({ length: 310 }, (_, i) => rel("narrower", `n${i}`))
     ]));
-    overrides.set("path", () => results(["a", "b"], [{ a: { type: "uri", value: `${BASE}top` } }]));
+    // A path of two: the top is no direct broader concept, so only its place in the order labels it.
+    overrides.set("path", () => results(["a", "b"], [
+      { a: { type: "uri", value: `${BASE}mid` }, b: { type: "uri", value: `${BASE}top` } },
+      { a: { type: "uri", value: `${BASE}top` } }
+    ]));
     overrides.set("labels", (q) => results(["r", "l"], [...q.matchAll(/<http:\/\/eurovoc\.europa\.eu\/([^>]+)>/g)]
       .map((m) => ({ r: { type: "uri", value: `${BASE}${m[1]}` }, l: { type: "literal", value: `L-${m[1]}`, "xml:lang": "en" } }))));
     const { concept } = await asJson(await client(), "vocab_get_concept", { id: "hub" });
-    expect(concept.path[0]).toMatchObject({ id: "top", prefLabel: "L-top" });
+    expect(concept.path.map((r: { prefLabel: string }) => r.prefLabel)).toEqual(["L-top", "L-mid", "hub"]);
     expect(concept.related).toEqual([{ id: "rel", uri: `${BASE}rel`, prefLabel: "L-rel", lang: "en" }]);
     expect(concept.narrower).toHaveLength(310);
-    expect(concept.narrower.filter((r: { prefLabel: string }) => r.prefLabel.startsWith("L-"))).toHaveLength(298);
+    expect(concept.narrower.filter((r: { prefLabel: string }) => r.prefLabel.startsWith("L-"))).toHaveLength(297);
   });
 
   it("shows the endpoint without a query string", async () => {

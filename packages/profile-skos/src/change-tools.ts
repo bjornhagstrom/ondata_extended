@@ -207,7 +207,10 @@ function changeMarkdown(ctx: EngineContext, c: ProposedChange, texts: AdapterTex
   const hidden = (html: string) => /<(script|style)\b/i.test(html);
   const before0 = c.before ?? "";
   if (c.after !== undefined && (markupOf(c.after) !== markupOf(before0) || (c.after !== before0 && (hidden(c.after) || hidden(before0))))) {
-    if (before !== undefined && before === after) md += "\nThe text reads the same; only its markup changes.\n";
+    if (before !== undefined && before === after) {
+      md += markupOf(c.after) !== markupOf(before0) ? "\nThe text reads the same; only its markup changes.\n"
+        : "\nThe text reads the same; only the code of a script or style element changes.\n";
+    }
     md += `\n**After, as stored (markup included)**\n\n${o.wrapUntrusted(c.after)}\n`;
   }
   if (c.changeNote) md += `\n**Change note the service will write**\n\n${o.wrapUntrusted(htmlToText(c.changeNote))}\n`;

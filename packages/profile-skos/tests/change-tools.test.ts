@@ -228,6 +228,8 @@ describe("the change tools", () => {
     expect(text).toContain("<script>b()</script>");
     expect(text).toContain("p{color:red}");
     expect(text.match(/as stored/g)).toHaveLength(2); // the third is unchanged
+    expect(text.match(/only the code of a script or style element changes/g)).toHaveLength(2);
+    expect(text).not.toContain("only its markup");
   });
 
   it("refuses a dry run that does not account for every operation, or cannot be read whole", async () => {
