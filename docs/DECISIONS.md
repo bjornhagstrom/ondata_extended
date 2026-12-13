@@ -2040,3 +2040,32 @@ unchanged, so CKAN answers stay as ondata's.
   SPARQL; AGROVOC's full file was not converted again for this change.
 - **Tests**: converter.test.ts (47): the AGROVOC-shaped sample's definition now read, and a Turtle sample with named and
   blank note resources, before and after the concept, one shared by two concepts, two without text, and `--lang`.
+
+## 2026-12-13: Request bodies are read only up to a cap
+
+An external review (Antigravity, 2026-12-13; checked against the code) found that the login's form reader read the
+whole body before checking it against `MAX_FORM` (16,384 characters). Our own review of the fix found the same on
+POST /mcp: the core reads the body whole for the log line (`request.clone().json()`, as ondata's Worker does) before
+the MCP transport, which reads with its own cap of 4 MB, refuses it. Both are open to anyone (the login's register,
+authorize and token routes; a public service's /mcp), so a client needing no secret could make a Worker hold a body up
+to the platform's request limit (about 100 MB on Cloudflare) in an isolate of 128 MB.
+
+- **Login**: `readCappedBody` (`core/src/request-body.ts`) refuses a declared `Content-Length` over `MAX_FORM` bytes of
+  UTF-8 (four times the character cap) without reading, and otherwise stops and cancels the body once it passes that
+  many bytes; the character check after decoding is unchanged, so no answer changes for a form within the cap.
+- **POST /mcp** (every core Worker, the CKAN one included): the log line now reads a copy of the body with the
+  transport's own reader and cap (`readRequestBody`, `DEFAULT_MAX_REQUEST_BODY_SIZE`, MCP SDK) and lets go of the copy;
+  the transport reads the body itself as before, with its checks in their order, so every answer is unchanged (tested
+  equal to the transport alone for a body too large, too large with a wrong `Accept`, a failing body and invalid
+  UTF-8). A first version read the body once for both and rebuilt the request; review found that it changed answers
+  (500 for a failing body, 413 before 406 or 415, invalid UTF-8 growing past the cap), so it was replaced. The cancel of
+  the copy is not awaited: a copy's cancel settles only when the original is done too. The SDK's cap itself (since SDK
+  1.32.2; ondata's 1.27.1 has none) is recorded as deviation D23. A tools/call over the cap, refused by the
+  transport, no longer gets a log line or data point (before, it was logged as an error); every other line is as
+  before.
+- **Tests**: `request-body.test.ts` (8, new: a cap passed on a later chunk, a declared length over and at the cap,
+  chunks joined with a character split between two, an empty body; /mcp refused after reading about the cap, the same
+  answers as the transport alone, a chunked body under the cap served, the several-service Worker) and `login.test.ts` (one new: a streamed
+  body of 100 MB with and without a declared length, a form within the cap read, a registration with its length
+  stated). Each check fails a test when removed or weakened (declared-length check, running total, joining, the log
+  line's capped read); the cancels are not observed by a test (memory is bounded by the caps without them).

@@ -10,6 +10,7 @@
 
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { DEFAULT_MAX_REQUEST_BODY_SIZE, readRequestBody } from "@modelcontextprotocol/sdk/server/requestBody.js";
 import { summarizeToolError, takeTelemetry } from "./telemetry.js";
 import {
   authorizationServerMetadata, authorize, hasAccess, loginConfigured, loginKeys, loginUrls, protectedResourceMetadata, register, token,
@@ -100,6 +101,15 @@ async function refusedByLimit<Env>(request: Request, env: Env, limit: RequestLim
 const notFound = () => new Response("Not Found", { status: 404, headers: CORS });
 const jsonResponse = (body: unknown) => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json", ...CORS } });
 
+/** A transport answer as the client gets it: with CORS and the host's extra headers. */
+function withCors<Env>(response: Response, env: Env, options: McpRoute<Env>): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Access-Control-Allow-Origin", "*");
+  const extra = typeof options.extraHeaders === "function" ? options.extraHeaders(env) : options.extraHeaders;
+  for (const [k, v] of Object.entries(extra ?? {})) headers.set(k, v);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 /** One MCP endpoint: POST answers, OPTIONS is the CORS preflight, anything else is 405. */
 async function serveMcp<Env>(request: Request, env: Env, options: McpRoute<Env>): Promise<Response> {
   if (request.method !== "POST" && request.method !== "OPTIONS") {
@@ -126,12 +136,22 @@ async function serveMcp<Env>(request: Request, env: Env, options: McpRoute<Env>)
     await server.connect(transport);
 
     let logEntry: Record<string, unknown> | null = null;
+    // The log line reads a copy of the body with the transport's own reader and cap (4 MB), and lets go of the copy:
+    // read whole (`request.clone().json()`, as ondata's Worker does), a body of any size was held in memory before the
+    // transport refused it (review 2026-12-13). The transport then reads the body itself, with its checks in their
+    // order, so every answer is as before.
+    const copy = request.clone();
     try {
-      const body = (await request.clone().json()) as { method?: string; params?: { name?: string; arguments?: Record<string, unknown> } };
+      const read = await readRequestBody(copy, DEFAULT_MAX_REQUEST_BODY_SIZE);
+      if (read.tooLarge) throw new Error("too large to log");
+      const body = JSON.parse(read.text) as { method?: string; params?: { name?: string; arguments?: Record<string, unknown> } };
       if (body?.method === "tools/call" && body.params?.name && options.logEntry) {
         logEntry = options.logEntry(body.params.name, body.params.arguments ?? {});
       }
-    } catch { /* not JSON */ }
+    } catch { /* not JSON, too large, or the body failed */ } finally {
+      // Not awaited: a copy's cancel settles only once the original is done too (a tee), but it stops filling the copy.
+      void copy.body?.cancel().catch(() => undefined);
+    }
 
     const t0 = Date.now();
     const response = await transport.handleRequest(request);
@@ -162,11 +182,7 @@ async function serveMcp<Env>(request: Request, env: Env, options: McpRoute<Env>)
       if (sink && options.dataPoint) sink.writeDataPoint(options.dataPoint(logEntry));
     }
 
-    const headers = new Headers(response.headers);
-    headers.set("Access-Control-Allow-Origin", "*");
-    const extra = typeof options.extraHeaders === "function" ? options.extraHeaders(env) : options.extraHeaders;
-    for (const [k, v] of Object.entries(extra ?? {})) headers.set(k, v);
-    return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    return withCors(response, env, options);
   } catch (error) {
     // Full detail server-side; a generic message to the caller so internal exception
     // text (hostnames, IPs, stack fragments) is not leaked (GHSA-6f9w).

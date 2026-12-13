@@ -15,6 +15,8 @@
  * Uses only Web Crypto, so it runs on Workers and on Node alike.
  */
 
+import { readCappedBody } from "./request-body.js";
+
 export interface LoginPageText {
   /** The page's language tag, e.g. "en". */
   lang: string;
@@ -268,8 +270,17 @@ function registeredRedirect(uri: string, registered: readonly unknown[]): boolea
   });
 }
 
+/** A form's bytes at most: MAX_FORM characters of UTF-8 (a UTF-16 unit is at most 3 bytes, so 4 leaves room). */
+const MAX_FORM_BYTES = MAX_FORM * 4;
+
+/**
+ * The body as text, or undefined when it is over MAX_FORM. It is read only up to the cap (`readCappedBody`), so a
+ * client without the password cannot make the Worker hold a large body.
+ */
 async function readBody(request: Request): Promise<string | undefined> {
-  const text = await request.text();
+  const bytes = await readCappedBody(request, MAX_FORM_BYTES);
+  if (!bytes) return undefined;
+  const text = new TextDecoder().decode(bytes);
   return text.length > MAX_FORM ? undefined : text;
 }
 
