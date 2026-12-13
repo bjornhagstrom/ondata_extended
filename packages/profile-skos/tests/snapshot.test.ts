@@ -420,76 +420,123 @@ describe("keeping the snapshot current", () => {
     expect(liveRequests()).toHaveLength(1);
   });
 
-  it("does not let a load that never settles hold up later calls", async () => {
-    __setLoadWaitForTests(50);
+  /** The delays of the waits for a load (at most `max` ms) set from now on: what each caller waits, not wall-clock time. */
+  const waits = (max: number) => {
+    const real = globalThis.setTimeout;
+    const delays: number[] = [];
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
+      if (ms !== undefined && ms > 1 && ms <= max) delays.push(ms);
+      return real(fn, ms, ...rest);
+    }) as typeof setTimeout);
+    return delays;
+  };
+  /** Requests for the snapshot file hang, or, while `held` is given, wait for it to be released with a body. */
+  const hangDump = (state: { hang: boolean; release?: (r: Response) => void } = { hang: true }) => {
     const fetchStub = globalThis.fetch;
-    let hang = true;
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url === DUMP && hang) { requested.push({ url, headers: new Headers(init?.headers) }); return new Promise<Response>(() => {}); }
+      if (url === DUMP && state.hang) {
+        requested.push({ url, headers: new Headers(init?.headers) });
+        return new Promise<Response>((resolve) => { state.release = resolve; });
+      }
       return fetchStub(input, init);
     }));
+    return state;
+  };
+
+  it("does not let a load that never settles hold up later calls", async () => {
+    __setLoadWaitForTests(50);
+    const state = hangDump();
     const c = await client();
-    // The first call starts a load that never settles; it and the next go on to the live service after the wait.
+    // The first call starts a load that never settles; it waits, then the live service answers.
     await call(c, "vocab_search_concepts", { query: "universal" });
-    await call(c, "vocab_search_concepts", { query: "universal" });
-    expect(liveRequests()).toHaveLength(2);
+    expect(liveRequests()).toHaveLength(1);
     expect(dumpRequests()).toHaveLength(1);
-    // A load still running after the wait counts as a failure (review 2026-12-13): the calls after it neither wait
-    // nor start another load until the minute has passed, however often they come.
-    hang = false;
+    // A load still running after a caller's wait counts as a failure (review 2026-12-13): the calls after it neither
+    // wait nor start another load until the minute has passed, however often they come.
+    state.hang = false;
+    const delays = waits(50);
     for (let i = 0; i < 3; i++) {
       now += 51;
-      const started = performance.now();
       await call(c, "vocab_search_concepts", { query: "universal" });
-      expect(performance.now() - started).toBeLessThan(45);
     }
+    now += RETRY_AFTER_FAILURE_MS - 3 * 51 - 1; // one millisecond before the minute is over
+    await call(c, "vocab_search_concepts", { query: "universal" });
+    expect(delays).toEqual([]);
     expect(dumpRequests()).toHaveLength(1);
     expect(liveRequests()).toHaveLength(5);
     // After the minute, a call starts a new load instead of joining the dead one.
-    now += RETRY_AFTER_FAILURE_MS;
+    now += 1;
     expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
     expect(dumpRequests()).toHaveLength(2);
   });
 
-  it("with a copy, a revalidation still running after the wait keeps the copy without waiting again", async () => {
+  it("a load started by a request that went away is started afresh by the next call after the wait", async () => {
+    __setLoadWaitForTests(50);
+    const state = hangDump();
+    const c = await client();
+    // The starter's wait never ends, as when a Worker's request has gone away: its timer is dropped.
+    const real = globalThis.setTimeout;
+    let dropped = false;
+    const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
+      if (!dropped && ms === 50) { dropped = true; return 0 as unknown as ReturnType<typeof setTimeout>; }
+      return real(fn, ms, ...rest);
+    }) as typeof setTimeout);
+    void call(c, "vocab_search_concepts", { query: "universal" });
+    while (dumpRequests().length === 0) await new Promise((r) => real(r, 1));
+    spy.mockRestore();
+    state.hang = false;
+    now += 51;
+    expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
+    expect(dumpRequests()).toHaveLength(2);
+  });
+
+  it("a load that outlasts the wait still sets the copy when it ends well", async () => {
+    __setLoadWaitForTests(50);
+    const state = hangDump();
+    const c = await client();
+    await call(c, "vocab_search_concepts", { query: "universal" }); // the wait ends; the live service answers
+    expect(liveRequests()).toHaveLength(1);
+    state.release!(new Response(SAMPLE, { status: 200, headers: { "content-type": "application/x-ndjson", etag: '"v1"' } }));
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
+    expect(liveRequests()).toHaveLength(1);
+    expect(dumpRequests()).toHaveLength(1);
+  });
+
+  it("with a copy, a revalidation still running after the wait keeps the copy without waiting until the next one", async () => {
     __setLoadWaitForTests(50);
     const c = await client();
     await ok(c, "vocab_search_concepts", { query: "universal" }); // the copy is loaded
-    const fetchStub = globalThis.fetch;
-    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url === DUMP) { requested.push({ url, headers: new Headers(init?.headers) }); return new Promise<Response>(() => {}); }
-      return fetchStub(input, init);
-    }));
+    hangDump();
     now += REVALIDATE_MS;
     expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
+    const delays = waits(50);
     for (let i = 0; i < 3; i++) {
       now += 51;
-      const started = performance.now();
       expect(labels((await ok(c, "vocab_search_concepts", { query: "universal" })).concepts)).toEqual(["Universal education"]);
-      expect(performance.now() - started).toBeLessThan(45);
     }
+    expect(delays).toEqual([]);
     expect(dumpRequests()).toHaveLength(2);
     expect(liveRequests()).toHaveLength(0);
+    // At the next revalidation the file is asked for again.
+    now += REVALIDATE_MS;
+    await ok(c, "vocab_search_concepts", { query: "universal" });
+    expect(dumpRequests()).toHaveLength(3);
   });
 
   it("a call joining a load waits only for what is left of the load's wait", async () => {
     __setLoadWaitForTests(200);
-    const fetchStub = globalThis.fetch;
-    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url === DUMP) { requested.push({ url, headers: new Headers(init?.headers) }); return new Promise<Response>(() => {}); }
-      return fetchStub(input, init);
-    }));
+    hangDump();
     const c = await client();
     const first = call(c, "vocab_search_concepts", { query: "universal" });
     while (dumpRequests().length === 0) await new Promise((r) => setTimeout(r, 1)); // the first load has started
     now += 150; // the second call comes 150 ms into the first one's wait of 200 ms
-    const started = performance.now();
+    const delays = waits(200);
     await call(c, "vocab_search_concepts", { query: "universal" });
-    expect(performance.now() - started).toBeLessThan(150);
     await first;
+    expect(delays).toEqual([50]);
     expect(dumpRequests()).toHaveLength(1);
   });
 

@@ -34,7 +34,9 @@ const MAX_CONCEPTS = 200_000;
 /**
  * How long a call waits for a load another call started before answering without it (from the copy it has, or live).
  * On Workers a request's I/O ends with the request, so a load started by a request that went away may never settle;
- * no caller waits on it for longer than this, and a load older than this is started afresh.
+ * no caller waits on it for longer than this, and a load older than this is started afresh. A caller whose wait ends
+ * with the load still running counts that as a failed load (see loadSnapshot), so the next start then waits for the
+ * backoff or, with a copy, for the next revalidation.
  */
 let LOAD_WAIT_MS = 15_000;
 /** At most this many suggestions when the live adapter names no cap of its own (VocabularyAdapter.maxSuggestions). */
@@ -196,7 +198,8 @@ async function refresh(ctx: EngineContext, url: string, state: State): Promise<S
   const generation = (state.generation = (state.generation ?? 0) + 1);
   try {
     const res = await ctx.http.request(url, { method: "GET", headers }, { userAgent: "honest" });
-    // A newer refresh was started while this one waited (it took longer than LOAD_WAIT_MS): that one decides.
+    // A newer refresh was started while this one waited (it outlasted LOAD_WAIT_MS and a later call restarted it):
+    // that one decides.
     if (state.generation !== generation) return state.snapshot ?? null;
     if (res.status === 304 && state.snapshot) {
       state.checkedAt = Date.now();

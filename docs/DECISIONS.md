@@ -2080,7 +2080,11 @@ was ignored as superseded. With one call every 15 s or more, every call waited 1
 Now, when a caller's wait ends with the load still running, that counts as a failure, as a failed load does: without
 a copy the live service answers for a minute (`RETRY_AFTER_FAILURE_MS`), with one the copy is kept until the next
 revalidation; the load goes on and still sets the copy if it ends well. A call that joins a running load waits only
-for what is left of its 15 s. A load started by a request that went away before its wait ended (on Workers its I/O may
-never settle) changes nothing: the next call after 15 s starts a new load, as before. Tests: the hanging-host case
-(three calls a wait apart neither wait nor ask again), a copy kept without waiting, and the shorter wait; each part
-fails its test when removed.
+for what is left of its 15 s. A load whose starter went away before its wait ended (on Workers its I/O may never
+settle) is started afresh by the next call after 15 s, as before, unless a call joined it meanwhile: that call's wait
+ends with the load still running and counts it as failed, since a joiner cannot tell a lost load from a hanging host,
+so the snapshot is asked for again after the minute (with a copy, at the next revalidation). On Node, a load that ends
+well after the wait still sets the copy; on Workers it may not get to. Tests: the hanging-host case (calls a wait
+apart neither wait nor ask again until the minute is over), a lost starter restarted after the wait, a late success
+setting the copy, a copy kept until the next revalidation, and the shorter wait; waits are read from the timers set,
+not the clock, and each part fails its test when changed.
