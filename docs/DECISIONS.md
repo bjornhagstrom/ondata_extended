@@ -2115,28 +2115,36 @@ Tests: data.test.ts (two new) and contract.test.ts (one new); each fix fails its
 
 ## 2026-12-13: Core hardening from the external review: cache key, IPv6 literals, login sizes
 
-Three findings of the external review (Antigravity, 2026-12-13; checked against the code) in the core's own code, none
-inherited from ondata:
+Three findings of the external review (Antigravity, 2026-12-13; checked against the code) in the core. The cache key
+and the login are our own code; the IPv6 lookup has the same flaw as ondata's (`src/utils/http.ts:826`), so the fix
+is a deviation (D24):
 
 - **Cache key** (`net/client.ts`): the key held the method, URL, body, the caller's key and a lower body cap, but not
   what else decides an answer or the checks it passed. A strict call to a listed private hostname could be served what
   a private-allowing call had fetched, without its DNS check; an HTTPS-only call what an earlier call fetched across an
   HTTP redirect; and a call with one `Accept` what was fetched with another. The key now also holds the request
   headers, whether credentials (`Authorization`, `Proxy-Authorization`, `Cookie`) were sent (not their value: a hash
-  of a secret is still derived from it), `allowPrivateHosts` and `httpsOnly`. No caller mixed these today. A plain call
+  of a secret is still derived from it), the user agent asked for (`honest` or a fixed one), `allowPrivateHosts`,
+  `httpsOnly` and `maxHops`. A secret in another header would go into the key; the contract says not to send one on a
+  cached call, and that a call whose answer depends on which credential it sends needs its own `key` part. No caller
+  mixed these today (the one credentialed caller, the TemaTres write client, does not cache). A plain call
   keeps its key; a call with headers (the SKOS adapters' `Accept`) gets a new one, so its cached answers are fetched
   once more after the deploy.
 - **IPv6 literals** (`net/guards.ts`): `assertHostnameResolvesSafe` gave the resolver `URL.hostname`, which keeps an
   IPv6 literal's brackets, so on Node every IPv6 literal URL failed as "Server not found". The resolver now gets the
-  bare address; the private-host check still compares without brackets, as before.
+  bare address; the private-host check still compares without brackets, as before. On Node, `sparql_query` with a
+  public IPv6 literal endpoint is now sent, where ondata refuses it for its DNS check (D24); private literals stay
+  refused.
 - **Login sizes** (`login.ts`): a redirect address was limited to 512 UTF-16 units, so ten non-ASCII addresses gave a
   client id over `MAX_TOKEN` that registration still returned (201) and nothing then accepted. It is now counted in
   UTF-8 bytes of its JSON form, as the client id stores it. Testing the largest registration through the whole flow
   found a second limit: a token request carries the code and the client id it holds (about 10,000 and 7,000
   characters at the largest registration), so the form went over `MAX_FORM` (16,384) and was refused. `MAX_FORM` is now
   `2 * MAX_TOKEN + 4096` (36,864 characters; read up to four times that in bytes, as before). A form of up to 16,384
-  characters is answered as before.
+  characters is answered as before. A loopback address at authorize, matched to a registered one by its parts, is
+  also refused past the registered size with a port added (`MAX_URI` + 6 bytes): a long spelling of the same path
+  (dot segments) went into the code and made it too long to be accepted.
 
-Tests: `client.test.ts` (four new), `guards.test.ts` (two new, one using Node's resolver on IP literals, which
+Tests: `client.test.ts` (five new), `guards.test.ts` (two new, one using Node's resolver on IP literals, which
 makes no network call) and `login.test.ts` (one new; one form made longer to stay over the new cap). Each part fails
 a test when removed.

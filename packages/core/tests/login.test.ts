@@ -283,6 +283,10 @@ describe("a service behind a login", () => {
     expect(await show("http://127.0.0.1:51234/other")).toBe(400);
     expect(await show("http://localhost:4000/cb")).toBe(400);
     expect(await show("https://127.0.0.1:4000/cb")).toBe(400);
+    // The same path spelled long (dot segments) matches by its parts, but its text would go into the code: refused
+    // past the registered size with a port added.
+    expect(await show(`http://127.0.0.1:1/${"a/../".repeat(200)}cb`)).toBe(400);
+    expect(await show(`http://127.0.0.1:1/${"a/../".repeat(2)}cb`)).toBe(200);
   });
 
   it("refuses a code with the wrong verifier, redirect address or client, and an expired one", async () => {

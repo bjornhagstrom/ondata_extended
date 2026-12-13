@@ -232,11 +232,15 @@ export async function hasAccess(request: Request, keys: LoginKeys): Promise<{ ok
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
+/**
+ * An address's size as the client id and the code store it: UTF-8 bytes of its JSON string, so that ten addresses of
+ * any characters still fit under MAX_TOKEN (UTF-16 units let a non-ASCII address take three times the room).
+ */
+const uriBytes = (uri: string): number => enc.encode(JSON.stringify(uri)).length - 2;
+
 /** A redirect address a client may register: HTTPS, or HTTP to this machine (a command-line client), no fragment. */
 function allowedRedirect(uri: unknown, hosts: readonly string[] | undefined): uri is string {
-  // Counted as it is stored in the client id: UTF-8 bytes of the JSON string, so that ten addresses of any
-  // characters still fit under MAX_TOKEN (UTF-16 units let a non-ASCII address take three times the room).
-  if (typeof uri !== "string" || enc.encode(JSON.stringify(uri)).length - 2 > MAX_URI) return false;
+  if (typeof uri !== "string" || uriBytes(uri) > MAX_URI) return false;
   let u: URL;
   try {
     u = new URL(uri);
@@ -255,6 +259,9 @@ function allowedRedirect(uri: unknown, hosts: readonly string[] | undefined): ur
  */
 function registeredRedirect(uri: string, registered: readonly unknown[]): boolean {
   if (registered.includes(uri)) return true;
+  // The address goes into the code: no longer than a registered one with a port added (":65535"), so the code stays
+  // under MAX_TOKEN. A loopback address is matched by its parts, so its text is not bounded by the match alone.
+  if (uriBytes(uri) > MAX_URI + 6) return false;
   let u: URL;
   try {
     u = new URL(uri);

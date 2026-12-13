@@ -535,6 +535,18 @@ describe("HttpClient redirects (stubbed fetch)", () => {
       await expect(client.request("https://public.example/x", {}, { ...CACHE, httpsOnly: true })).rejects.toThrow("non-HTTPS");
     });
 
+    it("does not serve a call that follows no redirect what followed one, nor one user agent what another got", async () => {
+      __setDnsResolverForTests(async () => [{ address: "93.184.216.34", family: 4 }]);
+      const fetchMock = vi.fn(async (url: string) => String(url).endsWith("/x") ? redirectTo("https://public.example/y") : new Response("moved", { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const client = new HttpClient(settings({ cache: new MemoryLruCache(10) }));
+      expect((await client.request("https://public.example/x", {}, CACHE)).text).toBe("moved");
+      await expect(client.request("https://public.example/x", {}, { ...CACHE, maxHops: 0 })).rejects.toThrow("Too many redirects");
+      expect((await client.request("https://public.example/x", {}, { ...CACHE, userAgent: "browser" })).fromCache).toBe(true);
+      expect((await client.request("https://public.example/x", {}, { ...CACHE, userAgent: "honest" })).fromCache).toBe(false);
+      expect((await client.request("https://public.example/x", {}, { ...CACHE, userAgent: { fixed: "Other" } })).fromCache).toBe(false);
+    });
+
     it("keys on the request headers, on whether credentials were sent, not on their value", async () => {
       __setDnsResolverForTests(async () => [{ address: "93.184.216.34", family: 4 }]);
       const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));

@@ -338,10 +338,11 @@ function isRetryCandidate(result: HttpResponse): boolean {
 }
 
 /**
- * What besides the URL and body can change an answer or the checks it passed: the request headers and the
- * guards' settings. A strict call must not be served what a private-allowing call fetched, nor an HTTPS-only
- * call what followed an HTTP redirect. Credential values stay out of the key (a hash of a secret is still
- * derived from it); that a call carried credentials is in it. Empty for a plain call, so its key is unchanged.
+ * What besides the URL and body can change an answer or the checks it passed: the request headers, the user agent
+ * and the guard options. A strict call must not be served what a private-allowing call fetched, nor an HTTPS-only or
+ * no-redirect call what followed a redirect. The values of the standard credential headers stay out of the key (a
+ * hash of a secret is still derived from it); that a call carried them is in it. A secret in another header would
+ * go into the key: the contract says not to send one on a cached call. Empty for a plain call, so its key is unchanged.
  */
 function cacheVariant(init: RequestInit, opts: FetchOptions): unknown[] {
   const headers: [string, string][] = [];
@@ -356,6 +357,8 @@ function cacheVariant(init: RequestInit, opts: FetchOptions): unknown[] {
   if (credentialed) variant.credentialed = true;
   if (opts.allowPrivateHosts === true) variant.allowPrivateHosts = true;
   if (opts.httpsOnly === true) variant.httpsOnly = true;
+  if (opts.maxHops !== undefined) variant.maxHops = opts.maxHops;
+  if (opts.userAgent !== undefined && opts.userAgent !== "browser") variant.userAgent = opts.userAgent;
   return Object.keys(variant).length > 0 ? [variant] : [];
 }
 
