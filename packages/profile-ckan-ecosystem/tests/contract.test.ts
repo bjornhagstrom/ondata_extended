@@ -110,6 +110,25 @@ describe("ecosystem_get_extension", () => {
     expect(text(r)).toContain("No README found in the repository.");
   });
 
+  // Review 2026-12-13 (Antigravity, checked): the client caches 2xx only, so a repository with README.rst or no README
+  // was asked again on every call.
+  it("keeps the outcome a day: a README.rst or no README is not asked for again; GitHub not answering is", async () => {
+    const ctx = context(fakeHttp(() => new Error("unused")).http);
+    expect(ctx.cache.enabled).toBe(true);
+    const rst = fakeHttp((url) => url.endsWith("README.rst") ? response("Title\n=====\n\nThis extension checks each dataset resource and scores its openness.") : response("404", 404));
+    for (let i = 0; i < 2; i++) {
+      const r = await tool("ecosystem_get_extension").handler!({ extension: "ckan/ckanext-dcat", ...args }, { ...ctx, http: rst.http });
+      expect(text(r)).toContain("scores its openness");
+    }
+    expect(rst.calls.map((c) => c.url.split("/HEAD/")[1])).toEqual(["README.md", "README.rst"]);
+    const none = fakeHttp(() => response("404", 404));
+    for (let i = 0; i < 2; i++) await tool("ecosystem_get_extension").handler!({ extension: "ckan/ckanext-scheming", ...args }, { ...ctx, http: none.http });
+    expect(none.calls).toHaveLength(3);
+    const refused = fakeHttp(() => response(null, 429));
+    for (let i = 0; i < 2; i++) await tool("ecosystem_get_extension").handler!({ extension: "acme/ckanext-rare", ...args }, { ...ctx, http: refused.http });
+    expect(refused.calls).toHaveLength(2);
+  });
+
   it("a README with no prose is said to have no readable opening", async () => {
     const r = await tool("ecosystem_get_extension").handler!({ extension: "ckan/ckanext-scheming", ...args }, context(fakeHttp(() => response("# Title\n\n```\npip install x\n```\n")).http));
     expect(text(r)).toContain("No readable opening paragraph in the README.");

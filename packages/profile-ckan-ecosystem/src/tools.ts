@@ -112,6 +112,20 @@ type ReadmeResult =
 
 /** The README's opening, or why there is none: no README, no prose in it, or GitHub did not give it. */
 async function fetchReadme(e: Extension, ctx: EngineContext): Promise<ReadmeResult> {
+  // The outcome is kept a day, as the README itself: GitHub's 404 for README.md is not cached by the client (it
+  // caches 2xx only), so a repository with README.rst or no README would otherwise be asked again on every call.
+  // GitHub not answering is not kept.
+  const key = ctx.cache.enabled ? await ctx.cache.key(["ecosystem-readme", e.repo]) : "";
+  if (key) {
+    const kept = (await ctx.cache.get(key)) as ReadmeResult | undefined;
+    if (kept) return kept;
+  }
+  const result = await readReadme(e, ctx);
+  if (key && result.kind !== "unavailable") await ctx.cache.set(key, result, 86_400);
+  return result;
+}
+
+async function readReadme(e: Extension, ctx: EngineContext): Promise<ReadmeResult> {
   for (const file of README_FILES) {
     const url = readmeUrl(e.repo, file);
     let res;
