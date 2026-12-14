@@ -1023,6 +1023,7 @@ describe("one concept in JSON at the character limit", () => {
 
   it("a cut note keeps at least 200 characters even when the 200th would split a character", () => {
     const value = "x".repeat(199) + "😀".repeat(500);
+    let cut = 0;
     for (let limit = 790; limit <= 1100; limit++) {
       const out = fitConceptAnswer({ vocab: "v", concept: bareConcept({ notes: [{ type: "definition", value }] }), source: src }, limit) as { concept?: Concept };
       const note = out.concept?.notes[0];
@@ -1031,10 +1032,12 @@ describe("one concept in JSON at the character limit", () => {
         expect(JSON.stringify(out).length, `limit ${limit}`).toBeLessThanOrEqual(limit); // fitted, not left to the core
       }
       if (!note || note.value === value) continue;
+      cut++;
       const kept = note.value.slice(0, -" … [cut]".length);
       expect([...kept].length, `limit ${limit}`).toBeGreaterThanOrEqual(200); // characters, not UTF-16 units
       expect(/[\ud800-\udbff]$/.test(kept)).toBe(false);
     }
+    expect(cut).toBeGreaterThan(250);
   });
 
   it("50,000 tiny notes are fitted quickly, not tried count by count", () => {
@@ -1082,11 +1085,14 @@ describe("one concept in JSON at the character limit", () => {
   it("once a list is cut, a later list with tiny entries gets none of the room left", () => {
     const big = Array.from({ length: 20 }, (_, i) => ({ ...ref(i), prefLabel: "B".repeat(300) }));
     const tiny = Array.from({ length: 20 }, (_, i) => ({ value: `t${i}`, lang: "en" }));
+    let cut = 0;
     for (let limit = 1200; limit <= 4000; limit += 37) {
       const out = fitConceptAnswer({ vocab: "v", concept: bareConcept({ broader: big, altLabels: tiny }), source: src }, limit) as { concept?: Concept };
       if (!out.concept || out.concept.broader.length === 20) continue;
+      cut++;
       expect(out.concept.altLabels, `limit ${limit}`).toHaveLength(0);
     }
+    expect(cut).toBeGreaterThan(60);
   });
 
   it("a huge optional field never pushes the answer over the limit, at every limit", () => {
@@ -1119,13 +1125,16 @@ describe("one concept in JSON at the character limit", () => {
   });
 
   it("a note of emoji keeps at least 200 emoji, not 200 UTF-16 units", () => {
+    let kept = 0;
     for (let limit = 800; limit <= 2000; limit += 3) {
       const out = fitConceptAnswer({ vocab: "v", concept: bareConcept({ notes: [{ type: "definition", value: "😀".repeat(5000) }] }), source: src }, limit) as { concept?: Concept };
       const note = out.concept?.notes[0];
       if (!note) continue;
+      kept++;
       expect(JSON.stringify(out).length, `limit ${limit}`).toBeLessThanOrEqual(limit); // fitted, not left to the core
       expect([...note.value.slice(0, -" … [cut]".length)].length, `limit ${limit}`).toBeGreaterThanOrEqual(200);
     }
+    expect(kept).toBeGreaterThan(300);
   });
 
   it("a cut list comes back whole when the room it reserved for being cut is enough", () => {

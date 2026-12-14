@@ -438,6 +438,17 @@ describe("HttpClient against a live server", () => {
     await client.request(`${base}/json?x=1`, {}, PRIVATE); // second token
     await expect(client.request(`${base}/json?x=2`, {}, PRIVATE)).rejects.toThrow("Rate limit exceeded");
   });
+
+  it("takes no rate token for a request with rateLimit: false, even when the limiter is exhausted", async () => {
+    const limiter = new UpstreamRateLimiter({ enabled: true, rps: 0.001, burst: 1, maxWaitMs: 10 });
+    const client = new HttpClient(settings({ rateLimiter: limiter }));
+    await client.request(`${base}/json?r=1`, {}, PRIVATE); // the only token
+    const before = hits["/json"] ?? 0;
+    const res = await client.request(`${base}/json?r=2`, {}, { ...PRIVATE, rateLimit: false });
+    expect(res.status).toBe(200);
+    expect(hits["/json"]).toBe(before + 1);
+    await expect(client.request(`${base}/json?r=3`, {}, PRIVATE)).rejects.toThrow("Rate limit exceeded");
+  });
 });
 
 describe("HttpClient guards", () => {
