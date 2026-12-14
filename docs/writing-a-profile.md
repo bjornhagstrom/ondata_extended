@@ -122,7 +122,7 @@ General settings come from the core under the same prefix: `AKN_TIMEOUT_MS`, `AK
 | `tests/akn.test.ts` | none | URLs, file-name pattern, entity decoding, reading two recorded files |
 | `tests/contract.test.ts` | a fake `ctx.http` | What the profile asks of the engine (URL, headers, options) and what it does with each answer: listing, cap notice, 404, a non-listing, other statuses, token placement |
 | `tests/profile.test.ts` | `fetch` and DNS stubbed, answers recorded from GitHub | The real engine and an MCP client end to end: registration, output, errors with hints, no request for a bad file name, the token only where it belongs |
-| `host-example/tests/host.test.ts` | `fetch` stubbed | Worker routes, the tool list, a completed call's log line: its fields, and no token though the token was sent |
+| `host-example/tests/host.test.ts` | `fetch` and DNS stubbed (in the fresh modules' core: the test loads the Worker anew) | Worker routes, the tool list, a completed call's log line: its fields, and no token though the token was sent |
 | `tests/smoke/cases.json` | live GitHub | Known answers: `npm run smoke:example` |
 
 Recordings are files with the URL, status and content type in `*.meta.json` and the body beside it. Recording them is

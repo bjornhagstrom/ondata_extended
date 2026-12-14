@@ -2216,9 +2216,11 @@ Findings 31.6, 31.5, 31.1 and 29 of the external review (Antigravity, 2026-12-13
 - **A real DNS lookup in a test** (`host-example/tests/host.test.ts`): the logging test loads fresh modules and stubbed
   `fetch` only, so the core's DNS check looked up `api.github.com` (failing offline). The fresh core now gets a DNS
   stub, and the test checks that the lookup went to it.
-- **Loops that could check nothing** (`profile-skos/tests/profile.test.ts`): three loops over limits skipped a limit
-  when a condition was not met and asserted nothing about how many limits they checked, so an answer that never met it
-  passed. Each now counts what it checked and requires most of the limits it does today (308, 76 and 337).
+- **Loops that could check nothing** (`profile-skos/tests/profile.test.ts`): two loops over limits (a cut list before
+  tiny entries, a note of emoji) skipped a limit when a condition was not met and asserted nothing about how many
+  limits they checked, so an answer that never met it passed. Each now counts what it checked and requires most of the
+  limits it does today (76 and 337). A third loop of the same shape (a note cut inside a character) could not pass
+  empty, since it asserts a cut note at most limits; it got the same count (308) for uniformity.
 - **The `rateLimit: false` bypass** (`core/tests/client.test.ts`): ondata's test of it in `rate-limiter.test.ts` never
   calls the HTTP client. It stays as ported; a core test now sends such a request through an exhausted limiter. (The
   CKAN profile's `fetch.test.ts` already failed without the bypass.)
@@ -2227,9 +2229,12 @@ Findings 31.6, 31.5, 31.1 and 29 of the external review (Antigravity, 2026-12-13
   literal; Node imports only in the core, not in the profiles; and it let any line of core code with "ondata's" in a
   comment name a backend. It now resolves relative imports to their package, reads a template literal without a
   placeholder as a literal, checks the profiles' `src` for Node imports too, and exempts only comment lines that cite
-  the origin. None of these found a violation in today's code. The Worker bundle check left its temporary folder
-  behind on failure (`process.exit` inside `try`); it now sets the exit code and stops, so `finally` runs.
+  the origin (no code before or after the comment on the line); a package name counts anywhere in a specifier, also
+  in a path through `node_modules`. None of these found a violation in today's code. The script takes `--root=<dir>`
+  for its tests. The Worker bundle check left its temporary folder behind on failure (`process.exit` inside `try`); it
+  now sets the exit code and stops, so `finally` runs.
 
-Tests: `client.test.ts` (one new), `host.test.ts` and `profile.test.ts` (changed). The scripts have no tests; each
-change was checked by planting a violation of every kind (the old boundary check found one of six, the new one all),
-and the Worker check's failure path by forcing it (exit 1, no folder left).
+Tests: `client.test.ts` (one new), `host.test.ts` and `profile.test.ts` (changed), and the boundary check's first test
+file, `scripts/tests/check-boundaries.test.ts` (two; the test run now includes `scripts/tests`), which fails when any
+of the new detections is undone. The Worker check's failure path was checked by forcing it (exit 1, no folder left);
+it has no test.

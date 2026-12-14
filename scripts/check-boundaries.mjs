@@ -7,7 +7,7 @@
  *  4. The core's and the profiles' Workers-reachable code imports no Node builtin statically (only
  *     packages/core/src/node/ may; elsewhere use the string-concatenated dynamic import).
  * An import counts by package name or by a relative path into another package. Exits non-zero with one line per
- * violation.
+ * violation. `--root=<dir>` checks another tree (the script's tests use it); by default this repository.
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -15,16 +15,17 @@ import { builtinModules } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const ROOT = join(fileURLToPath(import.meta.url), "..", "..");
+const rootArg = process.argv.find((a) => a.startsWith("--root="));
+const ROOT = rootArg ? resolve(rootArg.slice("--root=".length)) : join(fileURLToPath(import.meta.url), "..", "..");
 const PACKAGES = join(ROOT, "packages");
 
 // Substrings, not words: `ckan_package_show`, `CKAN_ALLOWED_DOMAINS` and `makeCkanRequest`
 // must all be caught. A line naming the project the core comes from (provenance) is exempt.
 const FORBIDDEN_IN_CORE = /(ckan|skos|tematres|solr|dcat|vocab|thesaur|portals?\.json|dati\.gov|data\.europa|begrepp\.hagstrom|camera|senato|parliament|parlament)/i;
-// Exempt only comment lines that cite the origin; `@ondata-extended` imports do not count, nor does code with such a
-// comment after it.
+// Exempt only comment lines that cite the origin; `@ondata-extended` imports do not count, nor does code before or
+// after such a comment on the same line.
 const PROVENANCE = /ondata\/ckan-mcp-server|ondata's/i;
-const COMMENT_LINE = /^\s*(\/\/|\/\*|\*)/;
+const commentLine = (line) => /^\s*(\/\/|\/\*|\*)/.test(line) && !/\*\/\s*\S/.test(line);
 
 function walk(dir) {
   const out = [];
@@ -45,9 +46,10 @@ const importsOf = (text) => [
   ...[...text.matchAll(/import\s*\(\s*(?:["']([^"']+)["']|`([^`$]+)`)\s*\)/g)].map((m) => m[1] ?? m[2])
 ];
 
-/** The package a specifier names: `@ondata-extended/<pkg>`, or a relative path that leads into packages/<pkg>. */
+/** The package a specifier names: `@ondata-extended/<pkg>` anywhere in it (also a path through node_modules), or a
+ * relative path that leads into packages/<pkg>. */
 function packageOf(spec, file) {
-  const named = spec.match(/^@ondata-extended\/([\w-]+)/);
+  const named = spec.match(/@ondata-extended\/([\w-]+)/);
   if (named) return named[1];
   if (!spec.startsWith(".")) return null;
   const rel = relative(PACKAGES, resolve(dirname(file), spec));
@@ -76,7 +78,7 @@ for (const pkg of packages) {
         lines.forEach((line, i) => {
           const m = line.match(FORBIDDEN_IN_CORE);
           // The provenance line naming the original project is allowed.
-          if (m && !(PROVENANCE.test(line) && COMMENT_LINE.test(line))) problems.push(`${rel}:${i + 1}: backend word "${m[0]}" in the core`);
+          if (m && !(PROVENANCE.test(line) && commentLine(line))) problems.push(`${rel}:${i + 1}: backend word "${m[0]}" in the core`);
         });
       }
       for (const spec of imports) {
