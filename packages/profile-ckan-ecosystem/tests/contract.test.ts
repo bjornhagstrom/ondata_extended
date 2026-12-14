@@ -165,6 +165,10 @@ describe("ecosystem_get_extension", () => {
     const j = JSON.parse(text(await tool("ecosystem_get_extension").handler!({ extension: "ckan/ckanext-dcat", include_readme: true, response_format: "json" }, context(big.http))));
     expect(j.readme_opening).toBeNull();
     expect(j.readme_note).toBe("The README is larger than 1 MiB, so it was not read.");
+    // A deployment cap below 1 MiB is the one that stopped it, so the note names that one.
+    const low = context(big.http);
+    const r = await tool("ecosystem_get_extension").handler!({ extension: "ckan/ckanext-scheming", ...args }, { ...low, limits: { ...low.limits, maxResponseBytes: 524_288 } });
+    expect(text(r)).toContain("The README is larger than 524288 bytes, so it was not read.");
   });
 
   it("a README that opens with HTML of its own is still read for its opening", async () => {

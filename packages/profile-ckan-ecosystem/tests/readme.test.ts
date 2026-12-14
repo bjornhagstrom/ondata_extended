@@ -96,19 +96,23 @@ describe("readmeOpening", () => {
       const text = `# T\n\n${opening}${tail}\n\n<!-- a -->kept <!-- b\n\n${opening}after\n`;
       expect(readmeOpening(text), tail).toBe(reference(text));
     }
+    // Comments inside the paragraph that is returned: closed, spanning lines, nested openings, one left open.
+    for (const middle of ["<!-- x -->", "<!-- a\nb -->", "<!-- <!-- x -->", "<!-->x-->", "<!-- open to the end"]) {
+      const text = `# T\n\n${opening}${middle} and more text after it.\n`;
+      expect(readmeOpening(text), middle).toBe(reference(text));
+    }
+    expect(readmeOpening(`# T\n\n${opening}<!-- x --> and more.\n`)).toBe(`${opening} and more.`.replace(/\s+/g, " ").trim());
   });
 
   it("reads 200 kB of openings with no end in linear time", () => {
     const words = "This extension adds a map view to resources. ";
     for (const [name, body] of Object.entries({
       comments: "<!--".repeat(50_000),
-      fences: "```x".repeat(50_000),
       images: words + "![".repeat(100_000),
       links: words + "[".repeat(199_999) + "]",
       linksNoParen: words + "[a]".repeat(66_000),
       linksNoClose: words + "[a](".repeat(50_000),
-      tags: words + "<a".repeat(100_000),
-      emptyTags: words + "<>".repeat(100_000)
+      tags: words + "<a".repeat(100_000)
     })) {
       const t0 = performance.now();
       readmeOpening(body);

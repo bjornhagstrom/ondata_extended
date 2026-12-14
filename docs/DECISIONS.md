@@ -2252,8 +2252,9 @@ profile's `readmeOpening` had the same flaw, and the README request had no cap o
   same: a test compares it with the old expressions on 20,000 random READMEs, and the old function is kept in the test
   as the reference.
 - **Size cap** (`tools.ts`): the README request asks for at most 1 MiB (`maxResponseBytes`), far above a usual README.
-  Past it the core stops reading, and the answer says the README is larger than 1 MiB, rather than that GitHub could
-  not be reached. That outcome is kept a day, like the others.
+  Past it (or past a lower cap of the deployment's) the core stops reading, and the answer says the README is larger
+  than the cap that stopped it, rather than that GitHub could not be reached. That outcome is kept a day, like the
+  others.
 
 Tests: `readme.test.ts` (three, new) and `contract.test.ts` (one new, one changed for the new option). Each part fails
 a test when removed or changed, except two changes that cannot change a result (the ")" search starting at the "("

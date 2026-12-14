@@ -250,7 +250,6 @@ function linksReplaced(s: string, image: boolean): string {
   let out = "";
   let pos = 0;
   for (let p = s.indexOf(image ? "![" : "[", 0); p >= 0; p = s.indexOf(image ? "![" : "[", p + 1)) {
-    if (p < pos) continue;
     const textStart = p + (image ? 2 : 1);
     if (!image && s[textStart] === "]") continue; // `[^\]]+` needs a character
     const r = close(textStart);
@@ -271,7 +270,7 @@ function withoutTags(s: string): string {
   let out = "";
   let pos = 0;
   for (let p = s.indexOf("<", 0); p >= 0; p = s.indexOf("<", p + 1)) {
-    if (p < pos || s[p + 1] === ">" || p + 1 >= s.length) continue;
+    if (s[p + 1] === ">" || p + 1 >= s.length) continue;
     const r = gt(p + 1);
     if (r < 0) break;
     out += s.slice(pos, p);
@@ -284,11 +283,12 @@ function withoutTags(s: string): string {
 /**
  * The first prose paragraph of a README: headings, badges, images, HTML, code blocks, tables, lists and
  * reStructuredText directives skipped; links reduced to their text. At most `max` characters, cut on a word. Linear
- * in the README's length: comments, code blocks, images, links and tags are found by scans, not by expressions that
+ * in the README's length: comments, images, links and tags are found by scans, not by expressions that
  * a backtracking engine runs in quadratic time on many openings with no end.
  */
 export function readmeOpening(text: string, max = 600): string | null {
-  const lines = withoutSpans(withoutSpans(text.replace(/\r\n?/g, "\n"), "<!--", "-->"), "```", "```").split("\n");
+  // Code blocks keep their expression: their fences pair up with each other, so it is linear already.
+  const lines = withoutSpans(text.replace(/\r\n?/g, "\n"), "<!--", "-->").replace(/```[\s\S]*?```/g, "").split("\n");
   const paragraphs: string[] = [];
   let buf: string[] = [];
   const flush = () => { if (buf.length) paragraphs.push(buf.join(" ")); buf = []; };
