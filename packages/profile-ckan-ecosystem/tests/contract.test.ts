@@ -4,7 +4,7 @@
  * answers. The end-to-end test (profile.test.ts) covers the tools through the real engine and the bundled index.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { createEngine } from "@ondata-extended/core";
+import { ResponseTooLargeError, createEngine } from "@ondata-extended/core";
 import type { EngineContext, EngineHttp, FetchOptions, HttpResponse, ToolResult } from "@ondata-extended/profile-contract";
 import { ECOSYSTEM_TOOLS, NotInIndexError, createEcosystemProfile } from "../src/index.js";
 import { setIndexForTests } from "../src/data.js";
@@ -88,7 +88,7 @@ describe("ecosystem_get_extension", () => {
     const { http, calls } = fakeHttp(() => response("# T\n\nThis extension exposes and harvests DCAT metadata in CKAN portals."));
     const r = await tool("ecosystem_get_extension").handler!({ extension: "ckan/ckanext-dcat", ...args }, context(http));
     expect(calls.map((c) => c.url)).toEqual(["https://raw.githubusercontent.com/ckan/ckanext-dcat/HEAD/README.md"]);
-    expect(calls[0].opts).toEqual({ fixedUpstream: true, userAgent: "honest", cache: { ttlSeconds: 86_400, accept: expect.any(Function) }, retry: { attempts: 1 } });
+    expect(calls[0].opts).toEqual({ fixedUpstream: true, userAgent: "honest", cache: { ttlSeconds: 86_400, accept: expect.any(Function) }, retry: { attempts: 1 }, maxResponseBytes: 1024 * 1024 });
     // Only a README is cached, not an HTML page in its place.
     const accept = calls[0].opts!.cache!.accept!;
     expect(accept({ status: 200, headers: { "content-type": "text/plain; charset=utf-8" }, text: "# T\n\nProse." })).toBe(true);
@@ -151,6 +151,24 @@ describe("ecosystem_get_extension", () => {
     const r2 = await tool("ecosystem_get_extension").handler!({ extension: "ckan/ckanext-dcat", ...args }, context(down.http));
     expect(text(r2)).toContain("The README could not be read from GitHub just now.");
     expect(text(r2)).not.toContain("network down");
+  });
+
+  it("a README over its size cap is said to be too large, not unavailable, and that outcome is kept", async () => {
+    const big = fakeHttp((url) => new ResponseTooLargeError(1024 * 1024 + 1, url));
+    const ctx = context(big.http);
+    for (let i = 0; i < 2; i++) {
+      const r = await tool("ecosystem_get_extension").handler!({ extension: "ckan/ckanext-dcat", ...args }, ctx);
+      expect(text(r)).toContain("The README is larger than 1 MiB, so it was not read.");
+      expect(text(r)).not.toContain("could not be read");
+    }
+    expect(big.calls).toHaveLength(1); // stops at the first file, and the outcome is kept like any other
+    const j = JSON.parse(text(await tool("ecosystem_get_extension").handler!({ extension: "ckan/ckanext-dcat", include_readme: true, response_format: "json" }, context(big.http))));
+    expect(j.readme_opening).toBeNull();
+    expect(j.readme_note).toBe("The README is larger than 1 MiB, so it was not read.");
+    // A deployment cap below 1 MiB is the one that stopped it, so the note names that one.
+    const low = context(big.http);
+    const r = await tool("ecosystem_get_extension").handler!({ extension: "ckan/ckanext-scheming", ...args }, { ...low, limits: { ...low.limits, maxResponseBytes: 524_288 } });
+    expect(text(r)).toContain("The README is larger than 524288 bytes, so it was not read.");
   });
 
   it("a README that opens with HTML of its own is still read for its opening", async () => {

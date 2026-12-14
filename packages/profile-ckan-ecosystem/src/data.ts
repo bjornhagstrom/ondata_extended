@@ -213,11 +213,82 @@ export function wholePrefix(text: string, n: number): string {
 }
 
 /**
+ * The first index of `ch` at or after a position, for positions asked in rising order: an answer is reused until the
+ * position passes it, so a scan asks `indexOf` once per occurrence, not once per position.
+ */
+function nextOf(s: string, ch: string): (from: number) => number {
+  let at = -2;
+  return (from) => {
+    if (at === -2 || (at !== -1 && at < from)) at = s.indexOf(ch, from);
+    return at;
+  };
+}
+
+/** `s.replace(/<open>[\s\S]*?<close>/g, "")`, in linear time: with no `close` left, no later `open` can match either. */
+function withoutSpans(s: string, open: string, close: string): string {
+  let out = "";
+  let pos = 0;
+  for (;;) {
+    const i = s.indexOf(open, pos);
+    if (i < 0) break;
+    const j = s.indexOf(close, i + open.length);
+    if (j < 0) break;
+    out += s.slice(pos, i);
+    pos = j + close.length;
+  }
+  return out + s.slice(pos);
+}
+
+/**
+ * `s.replace(/!\[[^\]]*\]\([^)]*\)/g, "")` (`image`) or `s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")`, in linear time.
+ * A bracket's text runs to the first "]" after it and the address to the first ")" after its "(", so each opening has
+ * one possible match; those characters are found in rising order.
+ */
+function linksReplaced(s: string, image: boolean): string {
+  const close = nextOf(s, "]");
+  const paren = nextOf(s, ")");
+  let out = "";
+  let pos = 0;
+  for (let p = s.indexOf(image ? "![" : "[", 0); p >= 0; p = s.indexOf(image ? "![" : "[", p + 1)) {
+    const textStart = p + (image ? 2 : 1);
+    if (!image && s[textStart] === "]") continue; // `[^\]]+` needs a character
+    const r = close(textStart);
+    if (r < 0) break; // no "]" left for this or any later opening
+    if (s[r + 1] !== "(") continue;
+    const q = paren(r + 2);
+    if (q < 0) break; // no ")" left
+    out += s.slice(pos, p) + (image ? "" : s.slice(textStart, r));
+    pos = q + 1;
+    p = q;
+  }
+  return out + s.slice(pos);
+}
+
+/** `s.replace(/<[^>]+>/g, "")`, in linear time. */
+function withoutTags(s: string): string {
+  const gt = nextOf(s, ">");
+  let out = "";
+  let pos = 0;
+  for (let p = s.indexOf("<", 0); p >= 0; p = s.indexOf("<", p + 1)) {
+    if (s[p + 1] === ">" || p + 1 >= s.length) continue;
+    const r = gt(p + 1);
+    if (r < 0) break;
+    out += s.slice(pos, p);
+    pos = r + 1;
+    p = r;
+  }
+  return out + s.slice(pos);
+}
+
+/**
  * The first prose paragraph of a README: headings, badges, images, HTML, code blocks, tables, lists and
- * reStructuredText directives skipped; links reduced to their text. At most `max` characters, cut on a word.
+ * reStructuredText directives skipped; links reduced to their text. At most `max` characters, cut on a word. Linear
+ * in the README's length: comments, images, links and tags are found by scans, not by expressions that
+ * a backtracking engine runs in quadratic time on many openings with no end.
  */
 export function readmeOpening(text: string, max = 600): string | null {
-  const lines = text.replace(/\r\n?/g, "\n").replace(/<!--[\s\S]*?-->/g, "").replace(/```[\s\S]*?```/g, "").split("\n");
+  // Code blocks keep their expression: their fences pair up with each other, so it is linear already.
+  const lines = withoutSpans(text.replace(/\r\n?/g, "\n"), "<!--", "-->").replace(/```[\s\S]*?```/g, "").split("\n");
   const paragraphs: string[] = [];
   let buf: string[] = [];
   const flush = () => { if (buf.length) paragraphs.push(buf.join(" ")); buf = []; };
@@ -237,11 +308,9 @@ export function readmeOpening(text: string, max = 600): string | null {
     buf.push(line);
   }
   flush();
-  const clean = (p: string) => p
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/`([^`]+)`_?/g, "$1")
-    .replace(/<[^>]+>/g, "")
+  // The backquote and emphasis expressions are linear already: their openings pair up with each other.
+  const clean = (p: string) => withoutTags(linksReplaced(linksReplaced(p, true), false)
+    .replace(/`([^`]+)`_?/g, "$1"))
     // Emphasis: `*` anywhere, `_` only at a word's edge, so snake_case names (dcat_rdf_harvester) keep theirs.
     .replace(/\*{1,2}([^*]+)\*{1,2}/g, "$1")
     .replace(/(?<!\w)_{1,2}([^_]+)_{1,2}(?!\w)/g, "$1")
