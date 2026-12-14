@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import type { EngineContext, FetchOptions, Row, ToolSpec } from "@ondata-extended/profile-contract";
+import { ResponseTooLargeError } from "@ondata-extended/core";
 import {
   README_FILES, UPKEEP, findExtensions, getIndex, pluginInfo, portalsUsing, readmeOpening, readmeUrl, search,
   sourceLine, usedWith, wholePrefix, type Extension
@@ -33,9 +34,13 @@ function isHtmlPage(headers: Record<string, string> | undefined, text: string): 
  * READMEs change rarely; a day keeps GitHub's load and the answer time down. Only a README is cached, not an HTML
  * page in its place, which would otherwise stand for the day.
  */
+/** The most a README may weigh: far above a usual one, far below the engine's cap, so an answer that is not a README
+ * is not read whole. */
+export const README_MAX_BYTES = 1024 * 1024;
+
 function readmeOptions(): FetchOptions {
   return {
-    fixedUpstream: true, userAgent: "honest", retry: { attempts: 1 },
+    fixedUpstream: true, userAgent: "honest", retry: { attempts: 1 }, maxResponseBytes: README_MAX_BYTES,
     cache: { ttlSeconds: 86_400, accept: (a) => !isHtmlPage(a.headers, a.text) }
   };
 }
@@ -108,6 +113,7 @@ type ReadmeResult =
   | { kind: "found"; text: string; url: string }
   | { kind: "none" }
   | { kind: "no-prose" }
+  | { kind: "too-large" }
   | { kind: "unavailable"; status?: number };
 
 /** How long a README's outcome is kept: a day, as the README itself. */
@@ -139,8 +145,8 @@ async function readReadme(e: Extension, ctx: EngineContext): Promise<ReadmeResul
     let res;
     try {
       res = await ctx.http.request(url, {}, readmeOptions());
-    } catch {
-      return { kind: "unavailable" };
+    } catch (err) {
+      return err instanceof ResponseTooLargeError ? { kind: "too-large" } : { kind: "unavailable" };
     }
     if (res.status === 404) continue;
     if (res.status < 200 || res.status > 299 || res.text === null) return { kind: "unavailable", status: res.status };
@@ -156,6 +162,7 @@ function readmeNoteFor(r: ReadmeResult): string | null {
     case "found": return null;
     case "none": return "No README found in the repository.";
     case "no-prose": return "No readable opening paragraph in the README.";
+    case "too-large": return "The README is larger than 1 MiB, so it was not read.";
     case "unavailable": return `The README could not be read from GitHub just now${r.status ? ` (HTTP ${r.status})` : ""}.`;
   }
 }

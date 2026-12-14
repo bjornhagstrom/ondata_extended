@@ -2238,3 +2238,23 @@ Tests: `client.test.ts` (one new), `host.test.ts` and `profile.test.ts` (changed
 file, `scripts/tests/check-boundaries.test.ts` (two; the test run now includes `scripts/tests`), which fails when any
 of the new detections is undone. The Worker check's failure path was checked by forcing it (exit 1, no folder left);
 it has no test.
+
+## 2026-12-14: README openings are read in linear time and up to 1 MiB
+
+Left from the external review (Antigravity, 2026-12-13) when HTML text was made linear on 2026-12-13: the ecosystem
+profile's `readmeOpening` had the same flaw, and the README request had no cap of its own.
+
+- **Linear reading** (`profile-ckan-ecosystem/src/data.ts`): removing comments (`<!--`), images, links and tags used
+  regular expressions that a backtracking engine runs in quadratic time on many openings with no end (at 80 kB: 0.7 s
+  for comments, 2.4 s for images or links, 1.1 s for tags; a README may weigh up to the engine's 32 MiB). They are now
+  scans that find each delimiter once, in rising order; each is below 1 ms at 80 kB. The code-block, backquote and
+  emphasis expressions stay: their openings pair up with each other, so they were already linear. The output is the
+  same: a test compares it with the old expressions on 20,000 random READMEs, and the old function is kept in the test
+  as the reference.
+- **Size cap** (`tools.ts`): the README request asks for at most 1 MiB (`maxResponseBytes`), far above a usual README.
+  Past it the core stops reading, and the answer says the README is larger than 1 MiB, rather than that GitHub could
+  not be reached. That outcome is kept a day, like the others.
+
+Tests: `readme.test.ts` (three, new) and `contract.test.ts` (one new, one changed for the new option). Each part fails
+a test when removed or changed, except two changes that cannot change a result (the ")" search starting at the "("
+or after it; going on after no "]" is left, rather than stopping).
