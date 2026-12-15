@@ -4,7 +4,7 @@
  * Ported from ondata/ckan-mcp-server src/tools/package.ts at 09e8cdc (MIT, see NOTICE.md),
  * with the JSON metadata links on the routed API base of ondata 9e52cfa (#598, D15), and the notes, facets,
  * MIME type and access-service endpoints kept on their line of ondata 55e6f57 (#616, D18), and a bare `*` sent as
- * `*:*` of ondata 4ed87ef (#608, D19).
+ * `*:*` of ondata 4ed87ef (#608, D19), and the accent retry on the composed query of ondata 1daefce (#636, D25).
  */
 
 import { z } from "zod";

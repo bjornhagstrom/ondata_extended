@@ -220,7 +220,10 @@ Worker parity case changes (none sends a limiter).
 
 ondata's tests for D25 (2026-12-15): 6 ported, all green, no expectation changed. With the change reverted all six
 fail; with the `effectiveQuery` update moved out of its condition one fails, and with the retry sent without
-`convertNowForExtraFields` one fails. No recorded parity case has an accented query, so none changes.
+`convertNowForExtraFields` one fails. No recorded parity case reaches the accent retry (the one accented
+`ckan_package_search` case, smoke `Bevölkerung OR Einwohner`, finds results on the first request), so none changes.
+No parity case was recorded for the retry itself: ondata's `09e8cdc` has the old behaviour, so a recording would only
+show the deviation, which the ported tests pin.
 
 ### The CKAN deployment
 
