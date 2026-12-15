@@ -2259,3 +2259,17 @@ profile's `readmeOpening` had the same flaw, and the README request had no cap o
 Tests: `readme.test.ts` (three, new) and `contract.test.ts` (one new, one changed for the new option). Each part fails
 a test when removed or changed, except two changes that cannot change a result (the ")" search starting at the "("
 or after it; going on after no "]" is left, rather than stopping).
+
+## 2026-12-15: ondata's accent fallback fix (#636) ported
+
+The accent fallback in `ckan_package_search` retried with `stripAccents(params.q)`, the bare user query, so with
+`content_recent` the retry dropped the date clause and its all-dates results replaced the empty recent answer
+(found in the external review of 2026-12-13, finding 16; reported upstream as ondata #635, fixed by our PR #636,
+merged as ondata's `1daefce`). Ported ahead of the baseline as deviation D25 (`docs/test-parity.md`): the retry strips
+accents from the composed query, goes through `convertNowForExtraFields` like the first request, and when it is used,
+its query is the one JSON `effective_query` and the markdown **Effective Query** report. The code is ondata's, line
+for line, in `profile-ckan/src/tools/package.ts`.
+
+ondata's six tests are ported (`package-search-accent-fallback.test.ts`), with the reach changed as for its other
+`package_search` tests. Not ported: ondata's `8f2c6ba` (#638, telemetry for `content_recent` and the accent retry),
+merged the same day; it is left for the next baseline review.
