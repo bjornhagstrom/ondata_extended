@@ -175,6 +175,7 @@ added to the files that hold the same ondata file's earlier tests:
 | `63deb9b` (#606, D20) `tests/unit/audit-log.test.ts`, `tests/unit/http.test.ts` | 12, 1 suite setup | `audit-log.test.ts`, `http.test.ts` | axios mock → fake `fetch`; the setting read through the core config, built over `process.env` itself as on the Node host, so the cache-hit case shares one engine across calls whose setting changes; the audit suite of `http.test.ts` unsets `CKAN_AUDIT_LOG` as ondata's does |
 | `7884ccc` (#607, D21) `tests/unit/server-instructions.test.ts` | 2 | `packages/host-ckan/tests/server-instructions.test.ts` | ondata's `createServer(options)` is `buildServer(engine, options)` |
 | `2dfa1c9` (#609, D22) `tests/integration/worker-rate-limit.test.ts` | 4 | `packages/host-ckan/tests/worker-rate-limit.test.ts` | ondata's Worker is the CKAN Worker on the core's handler (`requestLimit`) |
+| `1daefce` (#636, D25) `tests/integration/package-search-accent-fallback.test.ts` | 6 | `package-search-accent-fallback.test.ts` | the tool called through the whole profile on the core; axios mock → fake `fetch` answering by the `q` in the URL; the `q` sent read from the URL the portal receives; a new engine per call instead of `__resetCacheForTests` |
 
 14 ondata tests (grep count) ported, all green, no expectation changed. Each fails with its change reverted (checked
 2026-11-19), except two that pin behaviour that was already there: `keeps a string q as is` and `a plain error
@@ -216,6 +217,13 @@ text, an empty, blank or non-string one keeping ondata's, and the whole refusal 
 for a preflight, a 405 or another path, no count without the address header, no limit without the option, and per
 service in a several-service Worker. Removing the check fails six (four host, two core); failing closed fails ondata's fail-open test. No
 Worker parity case changes (none sends a limiter).
+
+ondata's tests for D25 (2026-12-15): 6 ported, all green, no expectation changed. With the change reverted all six
+fail; with the `effectiveQuery` update moved out of its condition one fails, and with the retry sent without
+`convertNowForExtraFields` one fails. No recorded parity case reaches the accent retry (the one accented
+`ckan_package_search` case, smoke `Bevölkerung OR Einwohner`, finds results on the first request), so none changes.
+No parity case was recorded for the retry itself: ondata's `09e8cdc` has the old behaviour, so a recording would only
+show the deviation, which the ported tests pin.
 
 ### The CKAN deployment
 
@@ -352,6 +360,7 @@ this core, which had dropped that first-hop check.
 | D22 | ondata's `2dfa1c9` (#609, 2026-11-21) ported ahead of the baseline: POST `/mcp` on the CKAN Worker is limited to 200 requests a minute per client address (`CF-Connecting-IP`) through a Workers rate limiting binding, `MCP_RATE_LIMITER`; a refused request gets 429, `Retry-After: 60` and a JSON-RPC error (-32000) with ondata's text. It fails open: no binding, no address header or a failing limiter lets the request through. The check is the core's (`requestLimit` of the Worker handlers), the binding and text the host's; a deployment can set its own text with `CKAN_RATE_LIMITED_MESSAGE` (ours). | Follow ondata: bulk scrapers made calls fail for everyone on a free-plan Worker. | A client over 200 requests a minute from one address gets 429 on the Worker. | None. Leaves the list when the baseline moves past `2dfa1c9`. |
 | D23 | A POST `/mcp` body over 4 MB (4,194,304 bytes, declared or read) is refused with 413 and a JSON-RPC error (-32000, `Payload Too Large: Request body must not exceed 4194304 bytes`); ondata's SDK (1.27.1) reads any size. The Worker's log line reads at most that much of a copy of the body, where ondata read the whole body for it (2026-12-13), so a refused tools/call over 4 MB gets no log line or data point. On the Node HTTP host the body limit is Express's (`express.json()`), as before. | SDK 1.32.2 here, which sets the cap (in place since that upgrade, recorded now); the log line's read was found unbounded in a review (anyone could make a Worker hold a body up to the platform's limit). | A request over 4 MB, which no tool call needs, is refused; every other answer is as before (tested equal to the transport's own answers). | None. ondata gets the same cap when it upgrades the SDK. |
 | D24 | On Node, a URL whose host is a public IPv6 literal (`https://[2606:4700:4700::1111]/sparql`) passes the first-hop DNS check and is fetched; ondata gives the bracketed name to the resolver, which fails, and refuses it (`Cannot resolve "[...]" for SSRF validation (failing closed).`). Reached through `sparql_query`; the `ckan_*` tools have no first-hop DNS check in ondata (D5). Private IPv6 literals stay refused (2026-12-13). | A bug in the shared guard (found in an external review): every IPv6 literal failed as "Server not found" on Node. | A `sparql_query` to a public IPv6 literal endpoint answers instead of being refused. | None. |
+| D25 | ondata's `1daefce` (#636, 2026-12-15) ported ahead of the baseline: when `ckan_package_search` finds nothing and `q` has accents, the retry strips accents from the composed query, so it keeps the `content_recent` date clause (before, it searched all dates and its results replaced the empty recent answer); the retry goes through `convertNowForExtraFields` like the first request; and when the retry is used, JSON `effective_query` and the markdown **Effective Query** show its query (a plain accented retry now reports `effective_query: "citta"`, where the key was absent). | A wrong answer: dated searches returned undated results. Follow ondata (the fix is ours, contributed upstream as #636). | Correct counts for accented dated searches; one more `effective_query` key on a plain accented retry. | None. Leaves the list when the baseline moves past `1daefce`. |
 
 Parliament profile (italianparliament-mcp at `fd46810`), round 1:
 
