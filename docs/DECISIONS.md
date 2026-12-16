@@ -2273,3 +2273,44 @@ for line, in `profile-ckan/src/tools/package.ts`.
 ondata's six tests are ported (`package-search-accent-fallback.test.ts`), with the reach changed as for its other
 `package_search` tests. Not ported: ondata's `8f2c6ba` (#638, telemetry for `content_recent` and the accent retry),
 merged the same day; it is left for the next baseline review.
+
+## 2026-12-16: ondata's SPARQL Update fix (#639, GHSA-2j83) ported
+
+ondata published GHSA-2j83-v84p-hjfq (high) on 2026-12-16: `sparql_query` declares itself read-only, but its check
+only asked for the word `SELECT` somewhere outside comments, so an update whose `WHERE` holds a `SELECT` subquery
+(`DELETE { ?s ?p ?o } WHERE { { SELECT ?s ?p ?o WHERE { ?s ?p ?o } } }`), or one with `"SELECT"` in a literal
+(`DROP ALL ; INSERT DATA { <urn:a> <urn:b> "SELECT" }`), went to the endpoint. Both passed our port's check too
+(tried on 2026-12-16), so the CKAN Worker in production had the flaw. Fixed in ondata's `b112658` (#639, v0.4.152);
+ported ahead of the baseline as deviation D26 (`docs/test-parity.md`). The code in
+`profile-ckan/src/tools/sparql.ts` is ondata's, line for line: the query is parsed with Traqula and only a single
+`SELECT` query is accepted; undeclared prefixes get a placeholder for the parse, up to 32; the parser is built once.
+With Traqula 1.6.0 and `skipValidation: true`, as both call it, the parser does not report an undeclared prefix (tried
+on 2026-12-16 in triple patterns, property paths, datatypes, `VALUES`, `SERVICE`, function calls and `FROM`), so the
+placeholder loop is not reached: removing it fails no test. It is kept, as ondata's code, for a parser version that
+reports them.
+
+Ours, beyond ondata's commit, all before the parse; the query sent is the caller's:
+- each run of blanks is shortened to one character for the parser (a newline if the run held a line break, so
+  comments end where they did). Traqula reads `NOT EXISTS` only with exactly one space between the words, so a run
+  of spaces or tabs there (no line break) is now read as one space and accepted (it is valid SPARQL 1.1), while a run
+  with a line break is still refused, as before; and the offset in a lexer error (`at offset: N`) counts in the
+  shortened text.
+- a query with a codepoint escape (`\u` with four hex digits, `\U` with eight) is refused, with a message to write the
+  characters themselves.
+- a query longer than 10,000 characters, counting each run of blanks once, is refused as too long to check. The
+  longest `sparql_query` in ondata's published Worker telemetry (717 calls, read on 2026-12-16) has 3,148 characters.
+
+Effect for callers: a query the endpoint would run in its own dialect but that is not SPARQL 1.1 is now refused, for
+example a Virtuoso `define input:inference …` pragma, a Blazegraph named subquery (`WITH { … } AS %x`) or SPARQL 1.2
+syntax; the only way round is to write it in standard SPARQL 1.1.
+
+Traqula is pinned to 1.6.0, the version ondata locks, a dependency of `profile-ckan` (ondata bundles it as a
+devDependency); the packages it depends on, which hold the lexer and grammar, are held at 1.6.0 and 1.1.0 by
+`overrides` in the root `package.json`. It was published on 2026-12-15; before installing, its four packages were checked for install scripts
+(none) and the release tag (`v1.6.0` in comunica/traqula), and it was installed with `--ignore-scripts`. It bundles
+for Workers without Node built-ins (`check:worker-bundle`; not run in the Workers runtime before deployment); the CKAN
+Worker grows from 533 to 788 KiB minified. `@traqula/chevrotain` is Apache-2.0
+and bundles lodash-es (MIT); both are named in `NOTICE.md`.
+
+Not changed: the core's `validateSelectQuery` (used by the parliament profile) requires the query to start with
+`SELECT` and refuses any update keyword outside literals and IRIs, so neither example passes it.

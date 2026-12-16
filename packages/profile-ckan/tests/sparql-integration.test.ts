@@ -6,7 +6,8 @@
 // (a `Headers` object, read through `fetchedHeaders`) instead of a plain header object. The
 // expected values are ondata's.
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { formatSparqlMarkdown, formatSparqlJson, querySparqlEndpoint as querySparqlEndpointWithCtx, validateSelectQuery, injectLimit, SPARQL_MAX_RESPONSE_BYTES } from '../src/tools/sparql.js';
+import { formatSparqlMarkdown, formatSparqlJson, querySparqlEndpoint as querySparqlEndpointWithCtx, validateSelectQuery, injectLimit, SPARQL_MAX_RESPONSE_BYTES, MAX_CHECKED_QUERY_LENGTH } from '../src/tools/sparql.js';
+import { Parser as SparqlParser } from '@traqula/parser-sparql-1-1';
 import { __setDnsResolverForTests, summarizeToolError } from '@ondata-extended/core';
 import { ckanContext, ckanEngine, fetchedHeaders } from './helpers.js';
 
@@ -422,13 +423,144 @@ describe('sparql_query', () => {
 
     it('does not read a # inside a string literal as a comment', () => {
       expect(() => validateSelectQuery('PREFIX x: <http://x/> SELECT ?s WHERE { ?s ?p "a#b" }')).not.toThrow();
-      // ondata's case above passes the old regex too (SELECT comes before the "#"); here it follows it.
-      expect(() => validateSelectQuery('PREFIX x: <http://x/> BASE <http://y/> ASK { ?s ?p "a#" } SELECT ?s WHERE { }')).not.toThrow();
-      expect(() => validateSelectQuery("PREFIX x: <http://x/> ASK { ?s ?p 'a#' } SELECT ?s WHERE { }")).not.toThrow();
+      expect(() => validateSelectQuery("PREFIX x: <http://x/> SELECT ?s WHERE { ?s ?p 'a#b' }")).not.toThrow();
+      // Under the keyword test (D14) these two passed, a "#" in a string before the SELECT; parsed (D26), an ASK
+      // followed by a SELECT is two queries and not SPARQL.
+      expect(() => validateSelectQuery('PREFIX x: <http://x/> BASE <http://y/> ASK { ?s ?p "a#" } SELECT ?s WHERE { }')).toThrow('not valid SPARQL 1.1');
+      expect(() => validateSelectQuery("PREFIX x: <http://x/> ASK { ?s ?p 'a#' } SELECT ?s WHERE { }")).toThrow('not valid SPARQL 1.1');
     });
 
     it('still ignores SELECT in a comment that follows an IRI', () => {
       expect(() => validateSelectQuery('PREFIX x: <http://x/#> # SELECT\nCONSTRUCT { } WHERE { }')).toThrow('Only SELECT queries are supported');
+    });
+
+    // GHSA-2j83: an Update whose WHERE holds a SELECT subquery passed the old keyword test.
+    it('rejects DELETE with a SELECT subquery', () => {
+      expect(() => validateSelectQuery(
+        'DELETE { ?s ?p ?o } WHERE { ?s ?p ?o . { SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 1 } }'
+      )).toThrow('Only SELECT queries are supported');
+    });
+
+    it('rejects INSERT with a SELECT subquery', () => {
+      expect(() => validateSelectQuery(
+        'INSERT { <http://x/a> <http://x/b> ?o } WHERE { { SELECT ?o WHERE { ?s ?p ?o } LIMIT 1 } }'
+      )).toThrow('Only SELECT queries are supported');
+    });
+
+    it('rejects DROP ALL followed by a SELECT-bearing operation', () => {
+      expect(() => validateSelectQuery(
+        'DROP ALL ; DELETE { ?s ?p ?o } WHERE { { SELECT ?s ?p ?o WHERE { ?s ?p ?o } } }'
+      )).toThrow('Only SELECT queries are supported');
+    });
+
+    it('rejects a SELECT followed by an update operation', () => {
+      expect(() => validateSelectQuery('SELECT ?s WHERE { ?s ?p ?o } ; DROP ALL')).toThrow('Only SELECT queries are supported');
+    });
+
+    it('rejects CLEAR and DELETE WHERE', () => {
+      expect(() => validateSelectQuery('CLEAR DEFAULT')).toThrow('Only SELECT queries are supported');
+      expect(() => validateSelectQuery('DELETE WHERE { ?s ?p ?o }')).toThrow('Only SELECT queries are supported');
+    });
+
+    it('rejects DESCRIBE', () => {
+      expect(() => validateSelectQuery('DESCRIBE <http://x/a>')).toThrow('Only SELECT queries are supported');
+    });
+
+    // Wikidata and Virtuoso predefine prefixes that real queries use without declaring them.
+    it('accepts SELECT using undeclared endpoint prefixes', () => {
+      expect(() => validateSelectQuery(
+        'SELECT ?item ?label WHERE { ?item wdt:P31 wd:Q5 ; rdfs:label ?label . ?label bif:contains "roma" . SERVICE wikibase:label { bd:serviceParam wikibase:language "it" } } LIMIT 5'
+      )).not.toThrow();
+    });
+
+    it('accepts SELECT with a subquery, aggregates and variables named like update keywords', () => {
+      expect(() => validateSelectQuery(
+        'SELECT ?add (COUNT(?move) AS ?n) WHERE { { SELECT ?add ?move WHERE { ?add ?p ?move } LIMIT 10 } } GROUP BY ?add'
+      )).not.toThrow();
+    });
+
+    it('rejects text that is not SPARQL', () => {
+      expect(() => validateSelectQuery('SELECT everything please')).toThrow('not valid SPARQL 1.1');
+    });
+
+    // D26 (ours): the parse reads the query with runs of blanks shortened, and only up to a length.
+    it('gives the parser the query with each run of blanks shortened', () => {
+      const parse = vi.spyOn(SparqlParser.prototype, 'parse');
+      try {
+        validateSelectQuery('SELECT ?s\t\t WHERE  {\r\n  ?s ?p ?o # note\n\n }   ');
+        expect(parse.mock.calls.at(-1)?.[0]).toBe('SELECT ?s WHERE {\n?s ?p ?o # note\n} ');
+      } finally {
+        parse.mockRestore();
+      }
+    });
+
+    it('refuses a query longer than the checked length, counting each run of blanks once', () => {
+      // A valid SELECT of exactly `length` characters, padded with a comment.
+      const ofLength = (length: number) => {
+        const head = 'SELECT ?s WHERE { ?s ?p ?o ';
+        const tail = '\n}';
+        return head + '#'.padEnd(length - head.length - tail.length, 'c') + tail;
+      };
+      expect(ofLength(MAX_CHECKED_QUERY_LENGTH)).toHaveLength(MAX_CHECKED_QUERY_LENGTH);
+      expect(() => validateSelectQuery(ofLength(MAX_CHECKED_QUERY_LENGTH))).not.toThrow();
+      expect(() => validateSelectQuery(ofLength(MAX_CHECKED_QUERY_LENGTH + 1))).toThrow('too long to check (over 10,000 characters');
+      // Blanks beyond the first of each run do not count.
+      expect(() => validateSelectQuery('SELECT ?s WHERE {' + ' '.repeat(50_000) + '?s ?p ?o }')).not.toThrow();
+    });
+
+    it('gives the same verdict whatever the length of each run of blanks', () => {
+      // ok: accepted; type: a query or update that is not SELECT; parse: not SPARQL 1.1.
+      const queries: [string, 'ok' | 'type' | 'parse'][] = [
+        ['SELECT ?s WHERE { ?s ?p ?o }', 'ok'],
+        ['PREFIX x: <http://x/#> # SELECT\nCONSTRUCT { } WHERE { }', 'type'],
+        ['# SELECT ?s WHERE { }\nCONSTRUCT { } WHERE { }', 'type'],
+        ["PREFIX x: <http://x/> SELECT ?s WHERE { ?s ?p 'a  #b' } # tail\nLIMIT 3", 'ok'],
+        ['SELECT ?s WHERE { ?s ?p """a\n\n  b""" }', 'ok'],
+        ['DELETE { ?s ?p ?o } WHERE { ?s ?p ?o . { SELECT ?s ?p ?o WHERE { ?s ?p ?o } LIMIT 1 } }', 'type'],
+        ['DELETE\nWHERE { ?s ?p ?o }', 'type'],
+        ['INSERT DATA { <http://x/a> <http://x/b> 1 }', 'type'],
+        ['SELECT ?s WHERE { ?s ?p ?o } ; DROP ALL', 'parse'],
+        ['SELECT ?s WHERE { ?s ?p }', 'parse'],
+        ['select ?s where { ?s a skos:Concept } # DELETE WHERE { ?s ?p ?o }', 'ok'],
+        ['SELECT ?s WHERE { ?s ?p ?o } # tail\n; DROP ALL', 'parse'],
+        ['# only a comment\nSELECT ?s WHERE { ?s ?p ?o }', 'ok'],
+        // Traqula reads NOT EXISTS only with one space between the words; shortened, longer runs pass too.
+        ['SELECT ?s WHERE { ?s ?p ?o FILTER NOT EXISTS { ?s ?q ?r } }', 'ok'],
+      ];
+      const verdict = (q: string) => {
+        try { validateSelectQuery(q); return 'ok'; } catch (e) { return (e as Error).message.includes('not valid SPARQL 1.1') ? 'parse' : 'type'; }
+      };
+      let seed = 7;
+      const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648);
+      const pick = (chars: string[]) => Array.from({ length: 1 + (next() % 5) }, () => chars[next() % chars.length]).join('');
+      for (const [query, expected] of queries) {
+        expect(verdict(query), query).toBe(expected);
+        for (let round = 0; round < 5; round++) {
+          // Each run grows, keeping whether it holds a line break, as the endpoint would read it.
+          const grown = query.replace(/[\t\n\r ]+/g, (run) => (/[\n\r]/.test(run) ? pick([' ', '\t']) + '\r\n' + pick([' ', '\n', '\r']) : pick([' ', '\t'])));
+          expect(verdict(grown), JSON.stringify(grown)).toBe(expected);
+        }
+      }
+    });
+
+    it('refuses a query with a codepoint escape, wherever it is', () => {
+      for (const query of [
+        'SELECT ?s WHERE { ?s ?p "caf\\u00e9" }',
+        'SELECT ?s WHERE { ?s ?p "\\U0001F600" }',
+        '# caf\\u00e9\nSELECT ?s WHERE { ?s ?p ?o }',
+      ]) {
+        expect(() => validateSelectQuery(query)).toThrow('uses a \\u or \\U escape');
+      }
+      // A backslash followed by u but not four hex digits is no escape.
+      expect(() => validateSelectQuery('SELECT ?s WHERE { ?s ?p "a\\\\user" }')).not.toThrow();
+    });
+
+    it('keeps the first three lines of the parser message, on one line', () => {
+      let error: Error | undefined;
+      try { validateSelectQuery('SELECT ?s WHERE { ?s ?p }'); } catch (e) { error = e as Error; }
+      const lines = (error!.cause as Error).message.split('\n');
+      expect(lines.length).toBeGreaterThan(3);
+      expect(error!.message).toBe(`Only SELECT queries are supported, and this query is not valid SPARQL 1.1: ${lines.slice(0, 3).join(' ')}`);
     });
   });
 

@@ -56,7 +56,7 @@ afterEach(() => vi.useRealTimers());
  * Cases where our observation differs from ondata's on purpose (docs/test-parity.md, deviation
  * list). Each states exactly how it may differ, so the rest of the observation is still checked.
  */
-const DEVIATIONS: Record<string, { id: string; check(ours: Observed, theirs: Observed): void }> = {};
+const DEVIATIONS: Record<string, { id: string; sendsNothing?: true; check(ours: Observed, theirs: Observed): void }> = {};
 /**
  * D8: the SDK (1.32.2 here, 1.27.1 there) words argument validation errors: one line per issue,
  * "message at path", instead of the issues as a JSON array (sdk dist/esm/server/zod-compat.js).
@@ -79,19 +79,27 @@ for (const caseId of ["offline-unknown-arg", "offline-bad-url", "offline-limit-r
 }
 
 /**
- * D14: ondata's SPARQL fix 3369eac (#593), ported ahead of the baseline, appends the endpoint's own
- * reason to "SPARQL endpoint error (<status>): <statusText>". Everything else is ondata's.
+ * D26 supersedes D14 here (D14 appended the endpoint's own reason to the 400): ondata's b112658 (#639, GHSA-2j83), ported ahead of the baseline, parses the query and
+ * refuses this one (a triple pattern without its object) before any request, so the endpoint's error is replaced by
+ * the parser's. Nothing is sent; the rest of the answer is ondata's.
  */
 for (const caseId of ["sparql-bad-query-md", "sparql-bad-query-json"]) {
   DEVIATIONS[caseId] = {
-    id: "D14",
+    id: "D26",
+    sendsNothing: true,
     check(ours, theirs) {
-      const reason = ": Virtuoso 37000 Error SP030: SPARQL compiler, line 2: syntax error at '}' before 'LIMIT'";
       const base = "SPARQL endpoint error (400): Bad Request";
+      const head = "Only SELECT queries are supported, and this query is not valid SPARQL 1.1: ";
       expect(theirs.text).toContain(base);
       expect(ours.isError).toBe(theirs.isError);
       expect(ours.extra).toEqual(theirs.extra);
-      expect(ours.text).toBe(theirs.text.replace(base, base + reason));
+      const [before, after] = theirs.text.split(base);
+      expect(ours.text.startsWith(before + head)).toBe(true);
+      expect(ours.text.endsWith(after)).toBe(true);
+      // The parser's message, kept to one line.
+      const detail = ours.text.slice((before + head).length, ours.text.length - after.length);
+      expect(detail.length).toBeGreaterThan(0);
+      expect(detail).not.toMatch(/\n|\\n/);
     }
   };
 }
@@ -244,9 +252,10 @@ describe.runIf(ondataAvailable() && recordings.length > 0)("parity with ondata/c
         expect(rec.ondata).toBe(ONDATA_COMMIT);
         vi.resetModules();
         const ours = await ourClient();
-        const { output, misses } = await replay(rec, ours);
-        expect(misses).toEqual([]);
+        const { output, misses, keys } = await replay(rec, ours);
         const deviation = DEVIATIONS[rec.case.id];
+        if (deviation?.sendsNothing) expect(keys).toEqual([]);
+        else expect(misses).toEqual([]);
         if (deviation) deviation.check(output, rec.output);
         else expect(output).toEqual(rec.output);
       });

@@ -9,6 +9,7 @@
   "dependencies": {
     "@ondata-extended/core": "0.1.0",
     "@ondata-extended/profile-contract": "0.1.0",
+    "@traqula/parser-sparql-1-1": "1.6.0",
     "zod": "^3.25.76"
   }
 }

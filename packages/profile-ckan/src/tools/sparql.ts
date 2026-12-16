@@ -5,10 +5,12 @@
  * fix 3369eac (#593, 2026-11-12) ported ahead of the baseline: a `#` inside an IRI or string is not a
  * comment, a failed query carries the endpoint's own reason, a timeout says so (docs/test-parity.md, D14);
  * and with 55e6f57 (#616) and 7c327d3 (#633): an 8 MiB answer cap, cells kept on their line, the standard
- * status phrase (D18).
+ * status phrase (D18); and with b112658 (#639, GHSA-2j83): the query is parsed and only a single SELECT
+ * is accepted (D26).
  */
 
 import { z } from "zod";
+import { Parser as SparqlParser } from "@traqula/parser-sparql-1-1";
 import type { EngineContext } from "@ondata-extended/profile-contract";
 import { formatError, sanitizeInline, ResponseTooLargeError } from "@ondata-extended/core";
 import { ResponseFormatSchema, ResponseFormat, defineTool } from "../types.js";
@@ -41,18 +43,81 @@ interface SparqlResults {
   results: { bindings: Record<string, SparqlBinding>[] };
 }
 
+/** How many undeclared prefixes a query may use (see parseSparql). */
+const MAX_UNDECLARED_PREFIXES = 32;
+
+type ParsedSparql = ReturnType<SparqlParser["parse"]>;
+
+/** Building the parser takes tens of milliseconds, parsing a few: build it once, on first use. */
+let sparqlParser: SparqlParser | undefined;
+
 /**
- * Validates that the query is a SELECT statement.
- * Throws if it contains write operations or no SELECT keyword.
+ * Parses a query with Traqula. Public endpoints predefine prefixes (Wikidata's wd:,
+ * Virtuoso's bif:) that queries use without declaring them; each one the parser reports
+ * as unknown is declared with a placeholder IRI and the parse is retried. Only the shape
+ * of the request matters here, never the IRIs.
+ */
+function parseSparql(query: string): ParsedSparql {
+  sparqlParser ??= new SparqlParser();
+  const prefixes: Record<string, string> = {};
+  for (;;) {
+    try {
+      return sparqlParser.parse(query, { prefixes, skipValidation: true });
+    } catch (error) {
+      const unknown = error instanceof Error ? /^Unknown prefix: (\S*)/.exec(error.message) : null;
+      if (!unknown || unknown[1] in prefixes || Object.keys(prefixes).length >= MAX_UNDECLARED_PREFIXES) {
+        throw error;
+      }
+      prefixes[unknown[1]] = `urn:x-undeclared-prefix:${unknown[1]}:`;
+    }
+  }
+}
+
+/** A SPARQL codepoint escape (SPARQL 1.1 Query, 19.2). */
+const CODEPOINT_ESCAPE = /\\u[0-9a-fA-F]{4}|\\U[0-9a-fA-F]{8}/;
+
+/**
+ * The query as the parser sees it: each run of blanks shortened to one character, a newline
+ * if the run held a line break, so comments end where they did. Only the parse uses it; the
+ * query sent is the caller's (D26).
+ */
+function shortenBlanks(query: string): string {
+  return query.replace(/[\t\n\r ]+/g, (run) => (/[\n\r]/.test(run) ? "\n" : " "));
+}
+
+/** The longest query the check reads, counted after shortenBlanks (D26). */
+export const MAX_CHECKED_QUERY_LENGTH = 10_000;
+
+/**
+ * Validates that the query is a single SELECT query, by parsing it (GHSA-2j83).
+ * Throws on anything else: CONSTRUCT, ASK, DESCRIBE, any SPARQL Update (also one whose
+ * WHERE holds a SELECT subquery), and text that does not parse as SPARQL 1.1. A query
+ * with a codepoint escape, or longer than MAX_CHECKED_QUERY_LENGTH, is refused before the
+ * parse (D26).
  */
 export function validateSelectQuery(query: string): void {
-  // A `#` starts a comment only outside IRIs and string literals: namespace IRIs such as
-  // rdf-schema# end in one, and a PREFIX on the same line as SELECT must not hide it.
-  const stripped = query.replace(
-    /<[^<>"{}|^`\\\s]*>|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|#[^\n]*/g,
-    match => (match.startsWith("#") ? "" : match)
-  );
-  if (!/\bSELECT\b/i.test(stripped)) {
+  if (CODEPOINT_ESCAPE.test(query)) {
+    throw new Error(
+      "Only SELECT queries are supported, and this query uses a \\u or \\U escape: write the characters themselves."
+    );
+  }
+  const checked = shortenBlanks(query);
+  if (checked.length > MAX_CHECKED_QUERY_LENGTH) {
+    throw new Error(
+      `Only SELECT queries are supported, and this query is too long to check (over ${MAX_CHECKED_QUERY_LENGTH.toLocaleString("en-US")} characters, blanks counted once per run): shorten it.`
+    );
+  }
+  let parsed: ParsedSparql;
+  try {
+    parsed = parseSparql(checked);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message.split("\n").slice(0, 3).join(" ") : String(error);
+    throw new Error(
+      `Only SELECT queries are supported, and this query is not valid SPARQL 1.1: ${detail}`,
+      { cause: error }
+    );
+  }
+  if (parsed.type !== "query" || parsed.subType !== "select") {
     throw new Error(
       "Only SELECT queries are supported (not CONSTRUCT, ASK, DESCRIBE, or write operations)."
     );

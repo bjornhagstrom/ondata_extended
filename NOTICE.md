@@ -88,6 +88,9 @@ policy (Commission Decision 2011/833/EU; "COM_REUSE" on https://data.europa.eu/d
 | dom-serializer | MIT | Copyright (c) 2014 The cheeriojs contributors |
 | domhandler, domutils, domelementtype, css-select, css-what, cheerio-select, entities, nth-check | BSD-2-Clause | Copyright (c) Felix Böhm |
 | boolbase | ISC | Felix Böhm |
+| @traqula/parser-sparql-1-1, @traqula/rules-sparql-1-1, @traqula/core (CKAN profile, `sparql_query`) | MIT | Copyright © 2024–now Jitse De Smet, Comunica Association and Ghent University – imec, Belgium |
+| @traqula/chevrotain (bundles Chevrotain and its `@chevrotain/*` packages) | Apache-2.0 | The Chevrotain authors (the package ships the licence text, without a copyright line) |
+| lodash-es (bundled in @traqula/chevrotain) | MIT | Copyright OpenJS Foundation and other contributors; based on Underscore.js, Copyright Jeremy Ashkenas, DocumentCloud and Investigative Reporters & Editors |
 
 Used only by the snapshot converter (`packages/snapshot-converter`, a Node tool run on our own server; not part of
 the built servers):
