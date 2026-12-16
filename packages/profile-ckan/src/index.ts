@@ -29,7 +29,8 @@ export { makeCkanRequest, formatCkanError, extractCkanErrorMessage, CkanApiError
 /** The arguments ondata's Worker logs per call (src/worker.ts:282-309), besides tool and server. */
 export const TELEMETRY_FIELDS = [
   "q", "fq", "query", "id", "name", "pattern", "resource_id", "format_filter", "sort", "rows", "limit", "sql",
-  "country", "language", "has_datastore", "min_datasets", "page", "page_size", "offset", "distinct", "filters", "fields"
+  "country", "language", "has_datastore", "min_datasets", "page", "page_size", "offset", "distinct",
+  "content_recent", "content_recent_days", "filters", "fields"
 ];
 
 export const CKAN_TOOLS: ToolSpec<any>[] = [...PACKAGE_TOOLS, ...ORGANIZATION_TOOLS, ...DATASTORE_TOOLS, ...STATUS_TOOLS, ...TAG_TOOLS, ...GROUP_TOOLS, ...QUALITY_TOOLS, ...ANALYZE_TOOLS, ...SPARQL_TOOLS, ...PORTAL_DISCOVERY_TOOLS];

@@ -4,7 +4,8 @@
  * Ported from ondata/ckan-mcp-server src/tools/package.ts at 09e8cdc (MIT, see NOTICE.md),
  * with the JSON metadata links on the routed API base of ondata 9e52cfa (#598, D15), and the notes, facets,
  * MIME type and access-service endpoints kept on their line of ondata 55e6f57 (#616, D18), and a bare `*` sent as
- * `*:*` of ondata 4ed87ef (#608, D19), and the accent retry on the composed query of ondata 1daefce (#636, D25).
+ * `*:*` of ondata 4ed87ef (#608, D19), and the accent retry on the composed query of ondata 1daefce (#636, D25), noted in the search telemetry as
+ * `accent_retry` of ondata 8f2c6ba (#638, D27).
  */
 
 import { z } from "zod";
@@ -12,7 +13,7 @@ import type { EngineContext } from "@ondata-extended/profile-contract";
 import { formatBytes, formatDate, formatError, safeUrlText, sanitizeInline } from "@ondata-extended/core";
 import { ResponseFormat, ResponseFormatSchema, defineTool, type CkanTag, type CkanResource, type CkanPackage } from "../types.js";
 import { makeCkanRequest, formatCkanError } from "../utils/http.js";
-import { recordSearchResults } from "../utils/search-telemetry.js";
+import { recordSearchResults, type AccentRetry } from "../utils/search-telemetry.js";
 import { addDemoFooter, wrapUntrusted } from "../utils/formatting.js";
 import { getDatasetSchema, renderSchemaFields, formatFieldsMarkdown, type RenderedField } from "../utils/scheming.js";
 import { getDatasetViewUrl, extractSourcePortal } from "../utils/url-generator.js";
@@ -1094,6 +1095,7 @@ Typical workflow: ckan_status_show (check locale) → ckan_package_search (query
       );
 
       let accentFallbackUsed = false;
+      let accentRetry: AccentRetry | undefined;
       if (result.count === 0 && hasAccents(params.q)) {
         // From `query`, not `params.q`: the retry must keep the content_recent date clause.
         const strippedQuery = stripAccents(query);
@@ -1116,6 +1118,7 @@ Typical workflow: ckan_status_show (check locale) → ckan_package_search (query
           accentFallbackUsed = true;
           effectiveQuery = strippedEffective;
         }
+        accentRetry = accentFallbackUsed ? "used" : "empty";
       }
 
       if (params.response_format === ResponseFormat.JSON) {
@@ -1125,7 +1128,7 @@ Typical workflow: ckan_status_show (check locale) → ckan_package_search (query
           effectiveQuery !== params.q ? effectiveQuery : undefined
         );
         const text = ctx.output.truncateJson(compact);
-        recordSearchResults(ctx, result.count ?? 0, effectiveStart, result.results ?? [], text);
+        recordSearchResults(ctx, result.count ?? 0, effectiveStart, result.results ?? [], text, accentRetry);
         return {
           content: [{ type: "text", text }]
         };
@@ -1237,7 +1240,7 @@ ${hvdNote}`;
       }
 
       const text = ctx.output.truncateText(addDemoFooter(ctx, markdown));
-      recordSearchResults(ctx, result.count ?? 0, effectiveStart, result.results ?? [], text);
+      recordSearchResults(ctx, result.count ?? 0, effectiveStart, result.results ?? [], text, accentRetry);
       return {
         content: [{ type: "text", text }]
       };

@@ -4,7 +4,7 @@
     {
       "key": "ckan",
       "repo": "ondata/ckan-mcp-server",
-      "baseline": "9f8c4d3",
+      "baseline": "ff8f201",
       "ignoreSubjects": ["^chore\\(data\\):", "^docs\\(log\\):"],
       "ignorePaths": ["data/", "docs/", "openspec/", "evals/", "examples/", "docker/", ".claude/", ".devin/", ".greptile/", ".opencode/", ".github/", "LOG.md", "README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "RELEASING.md", ".gitignore", ".gitattributes", "package-lock.json"],
       "areas": [
@@ -18,7 +18,7 @@
     {
       "key": "parliament",
       "repo": "ondata/italianparliament-mcp",
-      "baseline": "a3e438b",
+      "baseline": "517dc27",
       "ignoreSubjects": [],
       "ignorePaths": ["docs/", "openspec/", "site/", "skills/", "scripts/", ".claude/", ".pi/", ".github/", "LOG.md", "README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "RELEASING.md", ".gitignore", ".gitattributes", "package-lock.json"],
       "areas": [

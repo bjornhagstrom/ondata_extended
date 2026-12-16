@@ -81,12 +81,13 @@ export async function ckanClient(env: Record<string, string> = {}) {
 /**
  * ondata's `takeSearchResults(server)`: the search fields the tools noted for this server
  * instance, or null. The core keeps them with the call's other telemetry (`cache_hit`), so
- * only the four search fields are picked; the rest of the note is cleared with them.
+ * only the search fields are picked (the four of 09e8cdc and `accent_retry`, #638); the rest of the note is
+ * cleared with them.
  */
 export function takeSearchResults(server: object): Record<string, unknown> | null {
   const all = takeTelemetry(server);
   if (!all) return null;
-  const keys = ["result_count", "result_start", "result_ids", "result_names"].filter((k) => k in all);
+  const keys = ["result_count", "result_start", "result_ids", "result_names", "accent_retry"].filter((k) => k in all);
   return keys.length ? Object.fromEntries(keys.map((k) => [k, all[k]])) : null;
 }
 

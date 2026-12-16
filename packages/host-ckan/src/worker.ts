@@ -8,7 +8,8 @@
  * profile adds on Workers) are the deployment's: ondata's texts unless `CKAN_SERVICE_NOTICE`,
  * `CKAN_SERVICE_RECOMMENDATION` and `CKAN_DEMO_NOTICE` are set. The fair-use instructions sent at
  * initialize are ondata's of 7884ccc (#607, D21) unless `CKAN_HOSTED_INSTRUCTIONS` is set, and so is the per-IP
- * limit's refusal of 2dfa1c9 (#609, D22) unless `CKAN_RATE_LIMITED_MESSAGE` is set.
+ * limit's refusal of 2dfa1c9 (#609, D22) unless `CKAN_RATE_LIMITED_MESSAGE` is set. The log line carries
+ * `content_recent` and `content_recent_days` of 8f2c6ba (#638, D27).
  */
 
 import { createWorkerHandler, type AnalyticsEngineDataset, type AttemptLimiter, type ConfigSource, type Engine } from "@ondata-extended/core";
@@ -39,7 +40,8 @@ export function ckanLogEntry(tool: string, a: Record<string, unknown>): Record<s
   }
   // Paging and filters (since 2026-11-04): without them a repeated call cannot be
   // told from a paged or filtered one. Objects are logged as capped JSON strings.
-  for (const key of ["page", "page_size", "offset", "distinct"] as const) {
+  // content_recent (since 2026-12-15, ondata's 8f2c6ba): searches restricted to recent datasets.
+  for (const key of ["page", "page_size", "offset", "distinct", "content_recent", "content_recent_days"] as const) {
     if (a[key] !== undefined) logEntry[key] = a[key];
   }
   for (const key of ["filters", "fields"] as const) {

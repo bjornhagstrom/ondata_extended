@@ -1,19 +1,22 @@
 // Ported from ondata/ckan-mcp-server tests/integration/package-search-accent-fallback.test.ts at 1daefce (#636; MIT),
-// ahead of the baseline (docs/test-parity.md, D25). Reach (principle 1): the tool is called through the CKAN profile
-// on the core (`ckanClient`), the portal answers through a fake `fetch`, and the `q` sent is read from the URL the
-// portal receives instead of from axios's params; each call gets a new engine, so no cache reset is needed.
-// Expectations unchanged.
+// ahead of the baseline (docs/test-parity.md, D25), and the three telemetry tests of 8f2c6ba (#638, D27). Reach
+// (principle 1): the tool is called through the CKAN profile on the core (`ckanClient`), the portal answers through a
+// fake `fetch`, and the `q` sent is read from the URL the portal receives instead of from axios's params; each call
+// gets a new engine, so no cache reset is needed. The telemetry is read with `takeSearchResults` on the call's server
+// instance. Expectations unchanged.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { __setDnsResolverForTests } from "@ondata-extended/core";
-import { ckanClient, jsonResponse, mockFetch, stubPublicDns } from "./helpers.js";
+import { ckanClient, jsonResponse, mockFetch, stubPublicDns, takeSearchResults } from "./helpers.js";
 import packageSearchFixture from "./fixtures/responses/package-search-success.json";
 
 let fetchMock: ReturnType<typeof mockFetch>;
+let lastServer: object;
 
 const emptyResult = { ...packageSearchFixture, result: { ...packageSearchFixture.result, count: 0, results: [] } };
 
 async function search(args: Record<string, unknown>) {
   const client = await ckanClient();
+  lastServer = client.server;
   // query_parser fixed so that no parser probe is sent: only the search and its retry.
   const result = await client.callTool("ckan_package_search", {
     server_url: "https://www.dati.gov.it/opendata", page_size: 1, query_parser: "default", ...args
@@ -96,6 +99,26 @@ describe("ckan_package_search accent fallback", () => {
 
     const markdown = await search({ q: "città" });
     expect(markdown).not.toContain("retried with accent-stripped query");
+  });
+
+  describe("telemetry accent_retry", () => {
+    it("is 'used' when the retry found results", async () => {
+      await search({ q: "città", response_format: "json" });
+      expect(takeSearchResults(lastServer)?.accent_retry).toBe("used");
+    });
+
+    it("is 'empty' when the retry found nothing too", async () => {
+      fetchMock.mockImplementation(async () => jsonResponse(emptyResult));
+      await search({ q: "città", content_recent: true, content_recent_days: 1 });
+      expect(takeSearchResults(lastServer)?.accent_retry).toBe("empty");
+    });
+
+    it("is absent when no retry ran", async () => {
+      await search({ q: "citta", response_format: "json" });
+      const taken = takeSearchResults(lastServer);
+      expect(taken).not.toBeNull();
+      expect(taken).not.toHaveProperty("accent_retry");
+    });
   });
 
   it("retries a plain accented query without a date clause", async () => {

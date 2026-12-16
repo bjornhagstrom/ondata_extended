@@ -2314,3 +2314,26 @@ and bundles lodash-es (MIT); both are named in `NOTICE.md`.
 
 Not changed: the core's `validateSelectQuery` (used by the parliament profile) requires the query to start with
 `SELECT` and refuses any update keyword outside literals and IRIs, so neither example passes it.
+
+## 2026-12-16: ondata's telemetry for the accent retry (#638) ported; upstream watch moved
+
+ondata's `8f2c6ba` (#638), left open on 2026-12-15, is ported ahead of the baseline as deviation D27
+(`docs/test-parity.md`). The search telemetry of `ckan_package_search` gains `accent_retry` (`used` or `empty`, absent
+when no retry ran), and the CKAN Worker's log entry gains `content_recent` and `content_recent_days` when the call
+passes them. Telemetry fields are part of the CKAN compatibility (architecture rule 4), so they follow ondata.
+`accent_retry` reaches the log line as the other search results do: the profile notes it through `ctx.telemetry`, and
+the core's Worker handler adds the note to the entry. `content_recent` and `content_recent_days` are arguments: the
+CKAN Worker's `ckanLogEntry` picks them from the call, and the profile's `TELEMETRY_FIELDS`, which other hosts use,
+lists them too (a test keeps the two in step). ondata's three tests are ported. Its change to the Python telemetry
+archiver and to `data/README.md` has no counterpart here.
+
+The upstream watch (issue #61) is reviewed up to the heads of 2026-12-16:
+- ondata/ckan-mcp-server, `9f8c4d3` to `ff8f201` (25 commits, 19 of them data and docs commits, which the watch
+  ignores):
+  - **Ported:** `1daefce` (#636, D25), `b112658` (#639, D26) and `8f2c6ba` (#638, D27).
+  - **Dismissed:** the releases `0b76dae` (v0.4.151) and `205430d` (v0.4.152), which carry only version bumps and
+    release notes, and `6a4ddf1`, which records GHSA-2j83 in ondata's `SECURITY.md`.
+- ondata/italianparliament-mcp, `a3e438b` to `517dc27`: one commit, `LOG.md` only (an outage note), which the watch
+  ignores.
+
+Both baselines move in `scripts/upstream-watch.json`.

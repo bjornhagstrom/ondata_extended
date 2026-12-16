@@ -72,6 +72,24 @@ describe("ckanLogEntry", () => {
     expect(ckanLogEntry("ckan_find_portals", {}).server).toBe("");
   });
 
+  it("logs content_recent and content_recent_days when the call passes them (ondata's 8f2c6ba, #638)", () => {
+    const tool = "ckan_package_search";
+    const entry = ckanLogEntry(tool, { server_url: "https://p.example", q: "a", content_recent: true, content_recent_days: 7 });
+    expect(entry.content_recent).toBe(true);
+    expect(entry.content_recent_days).toBe(7);
+    expect(ckanLogEntry(tool, { q: "a", content_recent: true })).toEqual({ tool, server: "", q: "a", content_recent: true });
+    expect(ckanLogEntry(tool, { q: "a", content_recent: false })).toEqual({ tool, server: "", q: "a", content_recent: false });
+    expect(ckanLogEntry(tool, { q: "a" })).toEqual({ tool, server: "", q: "a" });
+  });
+
+  it("the profile's telemetry fields are the arguments the log entry carries, in its order", () => {
+    // Every argument of every tool, so a field logged here but missing from the list is seen
+    const args = profile.tools.flatMap((t) => Object.keys(t.inputSchema));
+    const all = Object.fromEntries([...args, ...profile.telemetryFields].map((k) => [k, 1]));
+    const logged = Object.keys(ckanLogEntry("t", all)).filter((k) => k !== "tool" && k !== "server");
+    expect(logged).toEqual(profile.telemetryFields);
+  });
+
   it("keeps ondata's key order (sql right after limit)", () => {
     const entry = ckanLogEntry("t", { country: "Italy", sql: "s", limit: 1, q: "a", page: 2, fields: ["f"] });
     expect(Object.keys(entry)).toEqual(["tool", "server", "q", "limit", "sql", "country", "page", "fields"]);
