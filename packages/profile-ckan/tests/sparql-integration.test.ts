@@ -6,7 +6,7 @@
 // (a `Headers` object, read through `fetchedHeaders`) instead of a plain header object. The
 // expected values are ondata's.
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { formatSparqlMarkdown, formatSparqlJson, querySparqlEndpoint as querySparqlEndpointWithCtx, validateSelectQuery, injectLimit, SPARQL_MAX_RESPONSE_BYTES, MAX_CHECKED_QUERY_LENGTH } from '../src/tools/sparql.js';
+import { formatSparqlMarkdown, formatSparqlJson, querySparqlEndpoint as querySparqlEndpointWithCtx, validateSelectQuery, injectLimit, SPARQL_MAX_RESPONSE_BYTES, SPARQL_MAX_PARSE_LENGTH } from '../src/tools/sparql.js';
 import { Parser as SparqlParser } from '@traqula/parser-sparql-1-1';
 import { __setDnsResolverForTests, summarizeToolError } from '@ondata-extended/core';
 import { ckanContext, ckanEngine, fetchedHeaders } from './helpers.js';
@@ -483,7 +483,7 @@ describe('sparql_query', () => {
       expect(() => validateSelectQuery('SELECT everything please')).toThrow('not valid SPARQL 1.1');
     });
 
-    // D26 (ours): the parse reads the query with runs of blanks shortened, and only up to a length.
+    // D26 (ours, now ondata's 34a867e, D28): the parse reads the query with runs of blanks shortened, and only up to a length.
     it('gives the parser the query with each run of blanks shortened', () => {
       const parse = vi.spyOn(SparqlParser.prototype, 'parse');
       try {
@@ -501,9 +501,9 @@ describe('sparql_query', () => {
         const tail = '\n}';
         return head + '#'.padEnd(length - head.length - tail.length, 'c') + tail;
       };
-      expect(ofLength(MAX_CHECKED_QUERY_LENGTH)).toHaveLength(MAX_CHECKED_QUERY_LENGTH);
-      expect(() => validateSelectQuery(ofLength(MAX_CHECKED_QUERY_LENGTH))).not.toThrow();
-      expect(() => validateSelectQuery(ofLength(MAX_CHECKED_QUERY_LENGTH + 1))).toThrow('too long to check (over 10,000 characters');
+      expect(ofLength(SPARQL_MAX_PARSE_LENGTH)).toHaveLength(SPARQL_MAX_PARSE_LENGTH);
+      expect(() => validateSelectQuery(ofLength(SPARQL_MAX_PARSE_LENGTH))).not.toThrow();
+      expect(() => validateSelectQuery(ofLength(SPARQL_MAX_PARSE_LENGTH + 1))).toThrow('Only SELECT queries of at most 6000 characters are supported');
       // Blanks beyond the first of each run do not count.
       expect(() => validateSelectQuery('SELECT ?s WHERE {' + ' '.repeat(50_000) + '?s ?p ?o }')).not.toThrow();
     });
@@ -549,7 +549,7 @@ describe('sparql_query', () => {
         'SELECT ?s WHERE { ?s ?p "\\U0001F600" }',
         '# caf\\u00e9\nSELECT ?s WHERE { ?s ?p ?o }',
       ]) {
-        expect(() => validateSelectQuery(query)).toThrow('uses a \\u or \\U escape');
+        expect(() => validateSelectQuery(query)).toThrow('uses a codepoint escape');
       }
       // A backslash followed by u but not four hex digits is no escape.
       expect(() => validateSelectQuery('SELECT ?s WHERE { ?s ?p "a\\\\user" }')).not.toThrow();

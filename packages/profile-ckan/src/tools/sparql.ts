@@ -6,7 +6,8 @@
  * comment, a failed query carries the endpoint's own reason, a timeout says so (docs/test-parity.md, D14);
  * and with 55e6f57 (#616) and 7c327d3 (#633): an 8 MiB answer cap, cells kept on their line, the standard
  * status phrase (D18); and with b112658 (#639, GHSA-2j83): the query is parsed and only a single SELECT
- * is accepted (D26).
+ * is accepted (D26); and with 34a867e (#641, GHSA-f8r8): the parse reads a shortened copy, bounded in
+ * length (D28).
  */
 
 import { z } from "zod";
@@ -46,6 +47,39 @@ interface SparqlResults {
 /** How many undeclared prefixes a query may use (see parseSparql). */
 const MAX_UNDECLARED_PREFIXES = 32;
 
+/**
+ * Longest text the SELECT check parses, after blank runs are shortened. Parse time grows
+ * faster than the length of the text; real queries seen by the hosted server are at most
+ * about 3,200 characters.
+ */
+export const SPARQL_MAX_PARSE_LENGTH = 6000;
+
+/** SPARQL codepoint escapes, which the parser expands before reading the query. */
+const CODEPOINT_ESCAPE = /\\u[0-9a-fA-F]{4}|\\U[0-9a-fA-F]{8}/;
+
+/**
+ * The text the SELECT check hands to the parser, which keeps its cost bounded. Each run of
+ * blanks becomes one character: a newline if the run holds a line break (a lone `\r` too,
+ * since it ends a comment), a space otherwise. That changes no token and no query form,
+ * only the content of literals. Codepoint escapes are refused, since they would become
+ * blanks after this step; so is a result over SPARQL_MAX_PARSE_LENGTH. The caller's query,
+ * not this text, is what gets sent.
+ */
+export function sparqlParseInput(query: string): string {
+  if (CODEPOINT_ESCAPE.test(query)) {
+    throw new Error(
+      "Only SELECT queries are supported, and this query uses a codepoint escape (\\uXXXX or \\UXXXXXXXX): write the character itself instead."
+    );
+  }
+  const shortened = query.replace(/[\t\n\r ]+/g, (run) => (/[\n\r]/.test(run) ? "\n" : " "));
+  if (shortened.length > SPARQL_MAX_PARSE_LENGTH) {
+    throw new Error(
+      `Only SELECT queries of at most ${SPARQL_MAX_PARSE_LENGTH} characters are supported (counting each run of blanks as one); this one has ${shortened.length}.`
+    );
+  }
+  return shortened;
+}
+
 type ParsedSparql = ReturnType<SparqlParser["parse"]>;
 
 /** Building the parser takes tens of milliseconds, parsing a few: build it once, on first use. */
@@ -73,43 +107,16 @@ function parseSparql(query: string): ParsedSparql {
   }
 }
 
-/** A SPARQL codepoint escape (SPARQL 1.1 Query, 19.2). */
-const CODEPOINT_ESCAPE = /\\u[0-9a-fA-F]{4}|\\U[0-9a-fA-F]{8}/;
-
-/**
- * The query as the parser sees it: each run of blanks shortened to one character, a newline
- * if the run held a line break, so comments end where they did. Only the parse uses it; the
- * query sent is the caller's (D26).
- */
-function shortenBlanks(query: string): string {
-  return query.replace(/[\t\n\r ]+/g, (run) => (/[\n\r]/.test(run) ? "\n" : " "));
-}
-
-/** The longest query the check reads, counted after shortenBlanks (D26). */
-export const MAX_CHECKED_QUERY_LENGTH = 10_000;
-
 /**
  * Validates that the query is a single SELECT query, by parsing it (GHSA-2j83).
  * Throws on anything else: CONSTRUCT, ASK, DESCRIBE, any SPARQL Update (also one whose
- * WHERE holds a SELECT subquery), and text that does not parse as SPARQL 1.1. A query
- * with a codepoint escape, or longer than MAX_CHECKED_QUERY_LENGTH, is refused before the
- * parse (D26).
+ * WHERE holds a SELECT subquery), and text that does not parse as SPARQL 1.1.
  */
 export function validateSelectQuery(query: string): void {
-  if (CODEPOINT_ESCAPE.test(query)) {
-    throw new Error(
-      "Only SELECT queries are supported, and this query uses a \\u or \\U escape: write the characters themselves."
-    );
-  }
-  const checked = shortenBlanks(query);
-  if (checked.length > MAX_CHECKED_QUERY_LENGTH) {
-    throw new Error(
-      `Only SELECT queries are supported, and this query is too long to check (over ${MAX_CHECKED_QUERY_LENGTH.toLocaleString("en-US")} characters, blanks counted once per run): shorten it.`
-    );
-  }
+  const input = sparqlParseInput(query);
   let parsed: ParsedSparql;
   try {
-    parsed = parseSparql(checked);
+    parsed = parseSparql(input);
   } catch (error) {
     const detail = error instanceof Error ? error.message.split("\n").slice(0, 3).join(" ") : String(error);
     throw new Error(
@@ -288,7 +295,7 @@ If the query does not contain a LIMIT clause, one is injected automatically (def
 
 Args:
   - endpoint_url (string): HTTPS URL of the SPARQL endpoint
-  - query (string): SPARQL SELECT query to execute
+  - query (string): SPARQL SELECT query to execute, at most ${SPARQL_MAX_PARSE_LENGTH} characters (each run of blanks counts as one), without \\uXXXX escapes
   - limit (number): Max rows to return (default: ${DEFAULT_LIMIT}). Ignored if query already contains LIMIT.
   - response_format ('markdown' | 'json'): Output format
 
@@ -300,7 +307,7 @@ Examples:
 Typical workflow: sparql_query (explore schema) → sparql_query (targeted query) → ckan_package_search (get dataset details)`,
   inputSchema: {
     endpoint_url: z.string().url().describe("HTTPS URL of the SPARQL endpoint"),
-    query: z.string().min(1).describe("SPARQL SELECT query to execute"),
+    query: z.string().min(1).describe(`SPARQL SELECT query to execute (at most ${SPARQL_MAX_PARSE_LENGTH} characters, counting each run of blanks as one; no \\uXXXX escapes)`),
     limit: z.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT)
       .describe(`Max rows to return (default: ${DEFAULT_LIMIT}, max: ${MAX_LIMIT}). Injected as SPARQL LIMIT if not already present in query.`),
     response_format: ResponseFormatSchema
