@@ -2337,3 +2337,26 @@ The upstream watch (issue #61) is reviewed up to the heads of 2026-12-16:
   ignores.
 
 Both baselines move in `scripts/upstream-watch.json`.
+
+## 2026-12-17: ondata's bounded SELECT check (#641, GHSA-f8r8) ported; upstream watch moved
+
+ondata published GHSA-f8r8-9xc2-vf2c (high) on 2026-12-17: the SELECT check that `sparql_query` gained in v0.4.152
+(GHSA-2j83, D26) could take super-linear time on some short queries, and it runs before the endpoint URL is checked.
+Fixed in ondata's `34a867e` (#641, v0.4.153); ported ahead of the baseline as deviation D28 (`docs/test-parity.md`).
+Our D26 port already parsed a shortened copy and refused codepoint escapes and long queries; ondata's fix does the
+same, so the port replaces ours with ondata's code, line for line: `sparqlParseInput()` builds the text the parser
+gets, `SPARQL_MAX_PARSE_LENGTH` is 6,000 (was 10,000 here), and the two refusals and the `query` descriptions carry
+ondata's wording. The query sent is still the caller's.
+
+ondata's 162 tests in `sparql-parse-cost.test.ts` are ported unchanged but for the import path. Our five D26 tests
+stay, with the new name, limit and messages. The parity check of `listTools` gains a deviation for `sparql_query`,
+whose description and `query` argument now state the limit and the escape refusal.
+
+The upstream watch (issue #61) is reviewed up to `ac90222`, the head of 2026-12-17:
+- **Ported:** `34a867e` (#641, D28).
+- **Dismissed:** the release `60d88f5` (v0.4.153), which carries only version bumps and release notes, and `ac90222`,
+  which records GHSA-f8r8 in ondata's `SECURITY.md`. The other eight commits are data and log commits, which the watch
+  ignores.
+- ondata/italianparliament-mcp has not moved from `517dc27`.
+
+The ckan baseline moves in `scripts/upstream-watch.json`.

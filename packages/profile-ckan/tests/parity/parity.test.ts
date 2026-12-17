@@ -190,6 +190,24 @@ const LIST_DEVIATIONS: Record<string, { id: string; expected(theirs: ToolEntry, 
       };
     }
   },
+  /** D28: ondata 34a867e (#641, GHSA-f8r8) states the length cap and the escape refusal for `query`. */
+  sparql_query: {
+    id: "D28",
+    expected(theirs) {
+      const query = theirs.inputSchema.properties.query as { description: string };
+      expect(query.description).toBe("SPARQL SELECT query to execute");
+      return {
+        ...theirs,
+        description: replaceOnce(theirs.description,
+          "  - query (string): SPARQL SELECT query to execute\n",
+          "  - query (string): SPARQL SELECT query to execute, at most 6000 characters (each run of blanks counts as one), without \\uXXXX escapes\n"),
+        inputSchema: { ...theirs.inputSchema, properties: { ...theirs.inputSchema.properties, query: {
+          ...query,
+          description: "SPARQL SELECT query to execute (at most 6000 characters, counting each run of blanks as one; no \\uXXXX escapes)"
+        } } }
+      };
+    }
+  },
   /** D17: ondata bbb4a26 (#603) lets ckan_datastore_search take `q` as a string or { column: word }. */
   ckan_datastore_search: {
     id: "D17",

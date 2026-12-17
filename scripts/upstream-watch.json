@@ -4,7 +4,7 @@
     {
       "key": "ckan",
       "repo": "ondata/ckan-mcp-server",
-      "baseline": "ff8f201",
+      "baseline": "ac90222",
       "ignoreSubjects": ["^chore\\(data\\):", "^docs\\(log\\):"],
       "ignorePaths": ["data/", "docs/", "openspec/", "evals/", "examples/", "docker/", ".claude/", ".devin/", ".greptile/", ".opencode/", ".github/", "LOG.md", "README.md", "AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", "RELEASING.md", ".gitignore", ".gitattributes", "package-lock.json"],
       "areas": [
