@@ -178,7 +178,7 @@ added to the files that hold the same ondata file's earlier tests:
 | `1daefce` (#636, D25) `tests/integration/package-search-accent-fallback.test.ts` | 6 | `package-search-accent-fallback.test.ts` | the tool called through the whole profile on the core; axios mock → fake `fetch` answering by the `q` in the URL; the `q` sent read from the URL the portal receives; a new engine per call instead of `__resetCacheForTests` |
 | `b112658` (#639, D26) `tests/integration/sparql.test.ts` | 9 | `sparql-integration.test.ts` | none; our own two string-literal lines (an `ASK` followed by a `SELECT`, accepted under D14) now expect the parse error, with one more line for a `#` inside a single-quoted literal |
 | `8f2c6ba` (#638, D27) `tests/integration/package-search-accent-fallback.test.ts` | 3 | `package-search-accent-fallback.test.ts` | as for D25; the telemetry read with `takeSearchResults` on the call's server instance, which now picks `accent_retry` too. ondata's Python test of its telemetry archiver is not ported: there is no archiver here |
-| `34a867e` (#641, D28) `tests/unit/sparql-parse-cost.test.ts` | 162 | `sparql-parse-cost.test.ts` | none (import path only) |
+| `34a867e` (#641, D28) `tests/unit/sparql-parse-cost.test.ts` | 15 (162 with loops) | `sparql-parse-cost.test.ts` | none (import path only) |
 
 14 ondata tests (grep count) ported, all green, no expectation changed. Each fails with its change reverted (checked
 2026-11-19), except two that pin behaviour that was already there: `keeps a string q as is` and `a plain error
@@ -253,7 +253,7 @@ one fails, without it passed to the recorder two fail, and without it on the JSO
 other hosts use). No recorded parity case
 changes: the recorded cases pass neither argument, and none reaches the accent retry (see D25).
 
-ondata's tests for D28 (2026-12-17): 162 ported, all green, no expectation changed. Together with our five D26 tests:
+ondata's tests for D28 (2026-12-17): 15 ported (162 with their loops), all green, no expectation changed. Together with our five D26 tests:
 with the cap raised to 60,000 four fail; without the escape refusal two fail; with every run shortened to a space
 (line breaks lost) 13 fail; without the shortening the suite does not finish. Our D26 tests now expect ondata's limit
 and messages. `parity.test.ts` gains the `sparql_query` entry in `LIST_DEVIATIONS` (description and `query` argument);

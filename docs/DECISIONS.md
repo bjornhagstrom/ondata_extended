@@ -2348,7 +2348,8 @@ same, so the port replaces ours with ondata's code, line for line: `sparqlParseI
 gets, `SPARQL_MAX_PARSE_LENGTH` is 6,000 (was 10,000 here), and the two refusals and the `query` descriptions carry
 ondata's wording. The query sent is still the caller's.
 
-ondata's 162 tests in `sparql-parse-cost.test.ts` are ported unchanged but for the import path. Our five D26 tests
+ondata's 15 tests in `sparql-parse-cost.test.ts` (162 with their loops) are ported unchanged but for the import
+path and a header naming their origin. Our five D26 tests
 stay, with the new name, limit and messages. The parity check of `listTools` gains a deviation for `sparql_query`,
 whose description and `query` argument now state the limit and the escape refusal.
 

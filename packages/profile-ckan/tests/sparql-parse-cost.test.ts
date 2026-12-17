@@ -1,3 +1,5 @@
+// Ported from ondata/ckan-mcp-server tests/unit/sparql-parse-cost.test.ts at 34a867e (#641; MIT), ahead of the
+// baseline (docs/test-parity.md, D28). Reach: import path only.
 import { describe, it, expect, beforeAll } from "vitest";
 import { validateSelectQuery, sparqlParseInput, SPARQL_MAX_PARSE_LENGTH } from "../src/tools/sparql.js";
 
