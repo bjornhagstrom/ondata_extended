@@ -36,7 +36,7 @@
   },
   "overrides": {
     "@traqula/core": "1.6.0",
-    "@traqula/rules-sparql-1-1": "1.6.0",
+    "@traqula/rules-sparql-1-1": "1.7.0",
     "@traqula/chevrotain": "1.1.0"
   },
   "devDependencies": {
