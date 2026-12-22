@@ -231,8 +231,8 @@ show the deviation, which the ported tests pin.
 ondata's tests for D26 (2026-12-16): 9 ported, all green, no ondata expectation changed. With the keyword test put
 back, five fail (the four updates that hold a `SELECT` and the text that is not SPARQL); the rest pin verdicts the old
 test also gave. Without the `subType` half of the query type check, five fail (CONSTRUCT, ASK, DESCRIBE and the two
-comment cases). Without the placeholder loop for undeclared prefixes none fails: Traqula 1.6.0 with `skipValidation` does not report them, nor does 1.7.0 (tried on 2026-12-22)
-(`docs/DECISIONS.md`, 2026-12-16). Our own two string-literal lines changed from accepted to refused: each is an `ASK` followed by a
+comment cases). Without the placeholder loop for undeclared prefixes none fails: Traqula 1.6.0 with `skipValidation` does not report them, nor does 1.7.0
+(`docs/DECISIONS.md`, 2026-12-16 and 2026-12-22). Our own two string-literal lines changed from accepted to refused: each is an `ASK` followed by a
 `SELECT`, which is not SPARQL. The parity cases `sparql-bad-query-*` (a triple pattern without its object) now get
 the parser's refusal and send nothing, where ondata's `09e8cdc` sent the query and showed the endpoint's 400 (and D14
 added its reason); `parity.test.ts` checks that no request is made and that the rest of the answer is ondata's. No

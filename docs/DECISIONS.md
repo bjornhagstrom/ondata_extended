@@ -2374,6 +2374,10 @@ no new release and stay. Before installing, the two packages were checked for in
 Nothing in `sparql_query` changes: the shortened copy, the escape refusal and the 6,000-character cap are ondata's
 (D28) and stay as long as ondata has them. With `skipValidation`, as `sparql_query` calls it, 1.7.0 still does not
 report undeclared prefixes (tried on 2026-12-22), so the placeholder loop stays unreached. ondata's `package.json`
-asks for `^1.6.0` and its lock holds 1.6.0; this is a dependency version, not a tool output, so it is no deviation.
+asks for `^1.6.0` and its lock holds 1.6.0. Before and after (2026-12-22): 81 queries (every query-like string in
+`sparql-integration.test.ts`, `sparql-parse-cost.test.ts`, `parity/cases.ts` and `sparql.ts`, plus 32 written for
+the check: aggregates, blank nodes, BIND, paths, every query and update form, invalid texts) give the same verdict
+(query type and subtype) and the same first three lines of the parser's message in 1.6.0 and 1.7.0 with
+`skipValidation`. So the tool's output does not change, and it is no deviation.
 The CKAN Worker's bundle grows from 788 to 790 KiB minified.
 
