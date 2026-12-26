@@ -531,7 +531,9 @@ export async function makeCkanRequest<T>(
  */
 function ckanRequestError(error: unknown, action: string, serverUrl: string): unknown {
   if (error instanceof ResponseTooLargeError) {
-    return new CkanApiError(`Response too large (${error.bytes} bytes)`, undefined, action, serverUrl);
+    // ondata's two texts (since #647): the declared length, or the cap that stopped the read.
+    const size = error.cap === undefined ? `${error.bytes} bytes` : `over ${error.cap} bytes`;
+    return new CkanApiError(`Response too large (${size})`, undefined, action, serverUrl);
   }
   if (!(error instanceof TransportError)) return error;
   switch (error.kind) {

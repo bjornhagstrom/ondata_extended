@@ -2381,3 +2381,26 @@ the check: aggregates, blank nodes, BIND, paths, every query and update form, in
 `skipValidation`. So the tool's output does not change, and it is no deviation.
 The CKAN Worker's bundle grows from 788 to 790 KiB minified.
 
+
+## 2026-12-26: ondata's response cap while reading (#647, GHSA-pc6h) reviewed; upstream watch moved
+
+ondata's `b8d77ed` (#647, GHSA-pc6h-vm24-c8cf, medium, 0.4.155) makes its fetch path (the hosted Worker) hold the
+32 MiB cap while a body is read and cancel a body refused on its declared length. The core client already did both
+(`readBoundedBytes`, and the cancel before the declared-length refusal), and unpacked gzip within its cap while
+unpacking (D10), so the advisory does not apply here. ondata's six tests are ported (`fetch-body-cap.test.ts`) and
+pass on the code before this change except for the one on the message. What changes is that message: a read stopped
+at the cap now reads `Response too large (over <cap> bytes)`, as ondata's, instead of the bytes read by then, which
+depend on how the body arrived in chunks. `ResponseTooLargeError` carries the cap that stopped it (`cap`), and the
+core's own message names it the same way, so the parliament profile, which shows that message, gets it too. A refusal on the
+declared length keeps `Response too large (<length> bytes)`. Deviation D29.
+
+The upstream watch (issue #64) is reviewed up to `c1e1d13`, the head of 2026-12-23:
+- **Ported:** `b8d77ed` (#647, D29).
+- **Done here already:** `f1d66a5` (#645, Traqula 1.7.0), our #63.
+- **Dismissed:** the releases `03b9448` (v0.4.154) and `4ad7151` (v0.4.155), which carry only version bumps and
+  release notes, and `0e1f9a9`, which records GHSA-pc6h in ondata's `SECURITY.md`. The other 21 commits are data and
+  log commits, which the watch ignores.
+- ondata/italianparliament-mcp has not moved from `517dc27`.
+
+The ckan baseline moves in `scripts/upstream-watch.json`. ondata's changes after `c1e1d13` (v0.4.156 and v0.4.157,
+#649 to #662) are the next round.

@@ -91,9 +91,14 @@ export class HttpStatusError extends Error {
   }
 }
 
+/**
+ * A body over a size cap. `bytes` is the declared length when the body was refused on its Content-Length, or what had
+ * been read when the read was stopped; then `cap` is the cap that stopped it, and the message names the cap, since the
+ * count depends on how the body arrived in chunks.
+ */
 export class ResponseTooLargeError extends Error {
-  constructor(readonly bytes: number, readonly url: string) {
-    super(`Response too large (${bytes} bytes)`);
+  constructor(readonly bytes: number, readonly url: string, readonly cap?: number) {
+    super(cap === undefined ? `Response too large (${bytes} bytes)` : `Response too large (over ${cap} bytes)`);
     this.name = "ResponseTooLargeError";
   }
 }
@@ -185,7 +190,7 @@ export async function readBoundedBytes(response: Response, maxBytes: number, url
     total += value.byteLength;
     if (total > maxBytes) {
       await reader.cancel().catch(() => undefined);
-      throw new ResponseTooLargeError(total, url);
+      throw new ResponseTooLargeError(total, url, maxBytes);
     }
     chunks.push(value);
   }
