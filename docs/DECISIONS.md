@@ -2391,7 +2391,7 @@ unpacking (D10), so the advisory does not apply here. ondata's six tests are por
 pass on the code before this change except for the one on the message. What changes is that message: a read stopped
 at the cap now reads `Response too large (over <cap> bytes)`, as ondata's, instead of the bytes read by then, which
 depend on how the body arrived in chunks. `ResponseTooLargeError` carries the cap that stopped it (`cap`), and the
-core's own message names it the same way, so the parliament profile, which shows that message, gets it too. A refusal on the
+core's own message names it the same way, so every profile that shows the core's message gets it too: SKOS, parliament, the example profile, and the CKAN profile's MQA and portal registry calls. A refusal on the
 declared length keeps `Response too large (<length> bytes)`. Deviation D29.
 
 The upstream watch (issue #64) is reviewed up to `c1e1d13`, the head of 2026-12-23:
