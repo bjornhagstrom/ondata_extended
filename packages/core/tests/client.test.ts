@@ -214,6 +214,15 @@ describe("HttpClient against a live server", () => {
     await expect(client.request(`${base}/chunked-big`, {}, PRIVATE)).rejects.toBeInstanceOf(ResponseTooLargeError);
   });
 
+  it("names the cap, not the bytes read so far, when it stops a read", async () => {
+    const client = new HttpClient(settings({ maxDecompressedBytes: 8 * 1024 }));
+    const err = await client.request(`${base}/chunked-big`, {}, PRIVATE).catch((e: unknown) => e);
+    expect(err).toMatchObject({ cap: 8 * 1024, message: `Response too large (over ${8 * 1024} bytes)` });
+    expect((err as ResponseTooLargeError).bytes).toBeGreaterThan(8 * 1024);
+    const declared = await new HttpClient(settings({ maxResponseBytes: 1024 })).request(`${base}/declared-big`, {}, PRIVATE).catch((e: unknown) => e);
+    expect(declared).toMatchObject({ bytes: 10 * 1024 * 1024, cap: undefined, message: `Response too large (${10 * 1024 * 1024} bytes)` });
+  });
+
   it("refuses a declared size over the wire cap before reading the body", async () => {
     const client = new HttpClient(settings({ maxResponseBytes: 1024 }));
     await expect(client.request(`${base}/declared-big`, {}, PRIVATE)).rejects.toBeInstanceOf(ResponseTooLargeError);
