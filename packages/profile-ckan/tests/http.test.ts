@@ -5,7 +5,9 @@
  *  - tests/unit/http.test.ts 364-946 (makeCkanRequest, redirect validation, CKAN_PRIVATE_HOSTS,
  *    Anubis retry), 947-1024 (cache integration), 1054-1111 (audit logging), 1112-1473 (formatCkanError);
  *  - tests/unit/cache.test.ts 64-84 (getTtlForAction);
- *  - the two formatCkanError tests for data.europa.eu added in 81fad15 (#600, D16).
+ *  - the two formatCkanError tests for data.europa.eu added in 81fad15 (#600, D16);
+ *  - the formatCkanError tests of bae0228 (#649, D30), and its rate-limiter message test
+ *    (tests/unit/rate-limiter.test.ts), here through `makeCkanRequest`.
  *
  * How the reach changed (docs/test-parity.md, principle 1): ondata mocked axios and, for its Workers
  * path, stubbed `fetch` and hid `process.versions.node`. There is one path here, through the core
@@ -333,6 +335,17 @@ describe("makeCkanRequest", () => {
       expect(acquire).toHaveBeenCalledTimes(2);
       expect(acquire).toHaveBeenNthCalledWith(2, "www.dati.gov.it");
     });
+  });
+
+  // ondata bae0228 (#649, D30), tests/unit/rate-limiter.test.ts: ondata tested its limiter's own message. The
+  // limiter is the core's here, whose message is generic, so the sentence is the CKAN profile's and is tested
+  // through `makeCkanRequest`, with ondata's settings (1 request a second, burst 1, at most 10 ms of wait).
+  it("RateLimitError message tells to send calls one at a time", async () => {
+    mockFetch(async () => jsonResponse(successResponse));
+    const engine = ckanEngine({ CKAN_RATE_LIMIT_ENABLED: "true", CKAN_RATE_LIMIT_RPS: "1", CKAN_RATE_LIMIT_BURST: "1", CKAN_RATE_LIMIT_MAX_WAIT_MS: "10" });
+    await makeCkanRequest<any>(ckanContext(engine), "https://www.dati.gov.it/opendata", "status_show", {}, { cache: false });
+    const refusal = makeCkanRequest<any>(ckanContext(engine), "https://www.dati.gov.it/opendata", "status_show", {}, { cache: false });
+    await expect(refusal).rejects.toThrow(/^Rate limit exceeded for www\.dati\.gov\.it: would need to wait \d+ms\. Send calls to this portal one at a time, not in parallel\.$/);
   });
 
   // ondata asserted `proxy: false` in the axios config: no environment proxy, so the SSRF-safe
@@ -1048,6 +1061,41 @@ describe("formatCkanError", () => {
     const text = formatCkanError(err, 'ckan_datastore_search_sql');
     expect(text).toContain('must be in double quotes');
     expect(text).toContain('limit: 0');
+  });
+
+  // ondata bae0228 (#649, D30): three more hints.
+  it('409 SQL syntax error also tells to write aliases with AS', () => {
+    const reason = 'query: (psycopg2.errors.SyntaxError) syntax error at or near "rows"';
+    const text = formatCkanError(new CkanApiError(`CKAN API error (409): ${reason}`, 409, 'datastore_search_sql', undefined, reason), 'ckan_datastore_search_sql');
+    expect(text).toContain('`COUNT(*) AS n`');
+    expect(text).toContain('must be in double quotes');
+  });
+
+  it.each([undefined, 'Rate limited'])('429 tells to wait and send calls one at a time (CKAN reason: %s)', (reason) => {
+    const text = formatCkanError(new CkanApiError('CKAN API error (429): Too Many Requests', 429, 'datastore_search', undefined, reason), 'ckan_datastore_search');
+    expect(text).toContain('limiting requests');
+    expect(text).toContain('one at a time');
+  });
+
+  it('403 on package_show with a CKAN reason says the dataset is not public', () => {
+    const reason = "Accès non autorisé: L'utilisateur n'est pas autorisé à lire le jeu de données x";
+    const text = formatCkanError(new CkanApiError(`CKAN API error (403): ${reason}`, 403, 'package_show', undefined, reason), 'ckan_package_show');
+    expect(text).toContain('not public on this portal');
+    expect(text).not.toContain('firewall');
+  });
+
+  it('403 on package_show without a CKAN reason stays a firewall refusal', () => {
+    const text = formatCkanError(new CkanApiError('CKAN API error (403): Forbidden', 403, 'package_show'), 'ckan_package_show');
+    expect(text).toContain('firewall');
+    expect(text).not.toContain('not public');
+  });
+
+  // Ours (D30): the column hint keeps its old text when the reason is no syntax error.
+  it('409 SQL undefined column gets no alias sentence', () => {
+    const reason = 'query: (psycopg2.errors.UndefinedColumn) column "sezione" does not exist';
+    const text = formatCkanError(new CkanApiError(`CKAN API error (409): ${reason}`, 409, 'datastore_search_sql', undefined, reason), 'ckan_datastore_search_sql');
+    expect(text).toContain('must be in double quotes');
+    expect(text).not.toContain('AS n');
   });
 
   it('409 on datastore_search_sql for another reason keeps the generic SQL hint', () => {

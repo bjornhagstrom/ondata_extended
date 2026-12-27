@@ -7,7 +7,8 @@
  * wording of 3369eac (D14), the standard status phrase of 7c327d3 (#633, `httpStatusPhrase`, D18), and of D19:
  * the hints of 4ed87ef (#608), 0dc8ce9 (#622), 17196f1 (#623) and dbe5bc2 (#629, `SQL_FUNCTION_REWRITES`),
  * `CkanNotApiError` and `describeNonCkanBody` of f6df426 (#624, #625), and `stripApiPath` of fead8c9 (#617); and
- * `CKAN_AUDIT_LOG` of 63deb9b (#606, D20).
+ * `CKAN_AUDIT_LOG` of 63deb9b (#606, D20); and the 429, `package_show` 403 and SQL alias hints of bae0228 (#649,
+ * D30), whose rate-limit sentence is added in `ckanRequestError`.
  * As ondata's decoder, the body is trimmed before it is parsed. `makeCkanRequest` keeps ondata's fetch path (the one its Worker runs: identity
  * encoding, browser User-Agent with one honest retry for an Anubis page, 30 s timeout covering
  * the body, five redirect hops, result cache with ondata's TTL table) but sends through the
@@ -18,7 +19,7 @@
  */
 
 import type { EngineContext } from "@ondata-extended/profile-contract";
-import { ResponseTooLargeError, TransportError } from "@ondata-extended/core";
+import { RateLimitError, ResponseTooLargeError, TransportError } from "@ondata-extended/core";
 import { getPortalApiUrlForHostname, getPortalApiPath, getPortalMigration, stripApiPath } from "./portal-config.js";
 
 export interface MakeCkanRequestOptions {
@@ -285,11 +286,19 @@ export function formatCkanError(error: unknown, _toolName: string): string {
           ? `${rewrite} `
           : 'Rewrite the query without it, or use `ckan_datastore_search`. For a type conversion write `"col"::float` instead of `CAST(...)`. ') +
         'Test one query before sending several: they fail the same way.';
+    } else if (action === 'package_show') {
+      hint = '→ This dataset is not public on this portal: retrying will not help. If the id comes from another portal, read it there.';
     }
+  } else if (status === 429) {
+    hint = '→ The portal is limiting requests. Wait before retrying, then send calls one at a time, not in parallel.';
   } else if (status === 409 && action === 'datastore_search_sql' && /UndefinedColumn|column "[^"]*" does not exist|SyntaxError|syntax error/i.test(error.ckanReason ?? '')) {
     // Most of these are unquoted column names: PostgreSQL lowercases `Comune` to `comune`
     // and splits `Luogo di nascita` at the spaces (Worker telemetry, 2026-11-19).
     hint = '→ Column names with capital letters, spaces or accents must be in double quotes: `SELECT "Comune", "Luogo di nascita" FROM "<resource_id>"`. Without quotes PostgreSQL lowercases them (`Comune` becomes `comune`) or breaks at the spaces. Get the exact names with `ckan_datastore_search` and `limit: 0`.';
+    // An alias without AS on a PostgreSQL keyword gives the same syntax error as an unquoted column.
+    if (/SyntaxError|syntax error/i.test(error.ckanReason ?? '')) {
+      hint += ' Write aliases with `AS` (`COUNT(*) AS n`): without it, words such as `rows` or `names` are a syntax error.';
+    }
   } else if (status === 409 && action === 'datastore_search_sql') {
     hint = '→ The portal rejected the SQL (reason above). Check table and column names with `ckan_datastore_search` (limit 1), then fix the query.';
   } else if (status === 409 && action === 'datastore_search' && /full text search is not supported/i.test(error.ckanReason ?? '')) {
@@ -534,6 +543,12 @@ function ckanRequestError(error: unknown, action: string, serverUrl: string): un
     // ondata's two texts (since #647): the declared length, or the cap that stopped the read.
     const size = error.cap === undefined ? `${error.bytes} bytes` : `over ${error.cap} bytes`;
     return new CkanApiError(`Response too large (${size})`, undefined, action, serverUrl);
+  }
+  if (error instanceof RateLimitError) {
+    // ondata's own limiter message since #649; the core's message names no backend's habits.
+    // Thrown per request, so the error can carry the sentence itself.
+    error.message = `${error.message}. Send calls to this portal one at a time, not in parallel.`;
+    return error;
   }
   if (!(error instanceof TransportError)) return error;
   switch (error.kind) {

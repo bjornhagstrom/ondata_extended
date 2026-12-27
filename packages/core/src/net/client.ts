@@ -122,7 +122,11 @@ export interface HttpClientSettings {
   maxErrorBodyBytes: number;
   timeoutMs: number;
   userAgents: { browser: string; honest: string };
-  /** Observes each completed request (cache hit or not); used for per-call telemetry. */
+  /**
+   * Observes each request (cache hit or not); used for per-call telemetry. A request that did not come from the
+   * cache is observed even when it fails without an answer (status 0): it went out, or was refused on the way
+   * (rate limit), as ondata counts it (ae59839, #652).
+   */
   onRequest?: (info: { url: string; fromCache: boolean; status: number }) => void;
   /** The profile's policy for a host, if any. */
   hostPolicy?: (hostname: string) => HostPolicy | undefined;
@@ -435,10 +439,16 @@ export class HttpClient {
 
     const fixed = typeof opts.userAgent === "object";
     const retryIf = opts.retryHonestIf === false || fixed ? null : (opts.retryHonestIf ?? isAnubisChallenge);
-    let result = await attempt(opts.userAgent === "honest", maxAttempts);
-    if (retryIf && opts.userAgent !== "honest" && isRetryCandidate(result) && retryIf(result.text!)) {
-      // One honest request, not a second retry loop: `attempts` counts the whole call.
-      result = await attempt(true, 1);
+    let result: HttpResponse;
+    try {
+      result = await attempt(opts.userAgent === "honest", maxAttempts);
+      if (retryIf && opts.userAgent !== "honest" && isRetryCandidate(result) && retryIf(result.text!)) {
+        // One honest request, not a second retry loop: `attempts` counts the whole call.
+        result = await attempt(true, 1);
+      }
+    } catch (error) {
+      s.onRequest?.({ url, fromCache: false, status: 0 });
+      throw error;
     }
 
     if (cache && result.status >= 200 && result.status < 300 && result.text !== null && accepted(opts.cache!.accept, result)) {

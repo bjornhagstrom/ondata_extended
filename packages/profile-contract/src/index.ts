@@ -227,7 +227,10 @@ export interface EngineConfig {
 }
 
 export interface EngineTelemetry {
-  /** Add fields to this call's log line (host decides whether and where it is written). */
+  /**
+   * Add fields to this call's log line (host decides whether and where it is written). A later value replaces an
+   * earlier one, except `cache_hit`: once false, it stays false for the call (one miss makes the call a miss).
+   */
   note(fields: Record<string, unknown>): void;
 }
 

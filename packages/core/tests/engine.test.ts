@@ -312,6 +312,23 @@ describe("noteTelemetry", () => {
     expect(takeTelemetry(a)).toEqual({ x: 1, y: 2 });
     expect(takeTelemetry(b)).toEqual({ x: 9 });
   });
+
+  // ondata ae59839 (#652, D30): cache_hit describes the whole call.
+  it("keeps cache_hit true only while every lookup is a hit", async () => {
+    const { takeTelemetry } = await import("../src/index.js");
+    const hits = {}, mixed = {}, missFirst = {}, other = {};
+    noteTelemetry(hits, { cache_hit: true });
+    noteTelemetry(hits, { cache_hit: true });
+    noteTelemetry(mixed, { cache_hit: true });
+    noteTelemetry(mixed, { cache_hit: false });
+    noteTelemetry(missFirst, { cache_hit: false });
+    noteTelemetry(missFirst, { cache_hit: true, q: "x" });
+    noteTelemetry(other, { q: "x" });
+    expect(takeTelemetry(hits)).toEqual({ cache_hit: true });
+    expect(takeTelemetry(mixed)).toEqual({ cache_hit: false });
+    expect(takeTelemetry(missFirst)).toEqual({ cache_hit: false, q: "x" });
+    expect(takeTelemetry(other)).toEqual({ q: "x" });
+  });
 });
 
 describe("row-level tools (rows instead of handler)", () => {

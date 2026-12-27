@@ -12,8 +12,19 @@
 
 const notes = new WeakMap<object, Record<string, unknown>>();
 
+/**
+ * Merges `fields` into what the call has noted so far; a later value replaces an earlier one,
+ * except `cache_hit`, which describes the whole call: true only when every lookup it made came
+ * from a cache, false once one request went out (ondata ae59839, #652). A call that looks
+ * nothing up notes no `cache_hit` at all.
+ */
 export function noteTelemetry(server: object, fields: Record<string, unknown>): void {
-  notes.set(server, { ...(notes.get(server) ?? {}), ...fields });
+  const before = notes.get(server) ?? {};
+  const merged = { ...before, ...fields };
+  if (typeof before.cache_hit === "boolean" && typeof fields.cache_hit === "boolean") {
+    merged.cache_hit = before.cache_hit && fields.cache_hit;
+  }
+  notes.set(server, merged);
 }
 
 /** Returns and clears what was noted for this server instance. */

@@ -4,7 +4,8 @@
  * Ported from ondata/ckan-mcp-server src/tools/portal-discovery.ts at 09e8cdc (MIT, see NOTICE.md),
  * with ondata 9e52cfa (#598, null registry fields, D15), 81fad15 (#600, response_format, D16), 856e8ce (#611, the
  * last good list when datashades.info fails, D19), 55e6f57 (#616,
- * links and cells kept on their line) and 7c327d3 (#633, the standard status phrase) (D18).
+ * links and cells kept on their line) and 7c327d3 (#633, the standard status phrase) (D18), and the registry cache
+ * noted in `cache_hit` of ae59839 (#652, D30).
  */
 
 import { z } from "zod";
@@ -116,8 +117,13 @@ async function fetchPortals(ctx: EngineContext): Promise<{ portals: DatashadesPo
   const lastGoodKey = ctx.cache.enabled ? await ctx.cache.key([REGISTRY_LAST_GOOD_KEY]) : "";
   if (ctx.cache.enabled) {
     const cached = await ctx.cache.get(cacheKey);
-    if (Array.isArray(cached)) return { portals: cached as DatashadesPortal[] };
+    if (Array.isArray(cached)) {
+      ctx.telemetry.note({ cache_hit: true });
+      return { portals: cached as DatashadesPortal[] };
+    }
   }
+  // Also when this call waits on a download another call started (ondata ae59839, #652).
+  ctx.telemetry.note({ cache_hit: false });
 
   // A download with no wait left is as good as gone: start a new one.
   if (!inflightFetch || Date.now() - inflightFetch.startedAt >= sharedDownloadWaitMs) {

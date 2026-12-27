@@ -35,15 +35,15 @@ async function run(caller: McpCaller, c: ParityCase): Promise<Observed> {
   }
 }
 
-async function replay(rec: Recording, caller: McpCaller) {
+async function replay(rec: Recording, caller: McpCaller, exchanges: RecordedExchange[] = rec.exchanges) {
   const misses: string[] = [];
   const keys: string[] = [];
   const realFetch = globalThis.fetch;
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(rec.recordedAt) });
-  globalThis.fetch = replayingFetch(rec.exchanges, misses, keys);
+  globalThis.fetch = replayingFetch(exchanges, misses, keys);
   try {
     const output = await run(caller, rec.case);
-    return { output, misses: [...misses, ...unusedExchanges(rec.exchanges, keys)], sent: misses, keys };
+    return { output, misses: [...misses, ...unusedExchanges(exchanges, keys)], sent: misses, keys };
   } finally {
     globalThis.fetch = realFetch;
     vi.useRealTimers();
@@ -51,6 +51,18 @@ async function replay(rec: Recording, caller: McpCaller) {
 }
 
 afterEach(() => vi.useRealTimers());
+
+/**
+ * D30: ondata bae0228 (#649) sends `include_private` on `package_search` only when `include_drafts` is true;
+ * 09e8cdc sent `include_private=false` on every search. Our side replays the recordings with that one
+ * parameter taken out of the recorded request, so every other part of the request, and the whole answer, is
+ * still compared. Goes when the parity baseline moves past bae0228.
+ */
+function withoutIncludePrivateFalse(exchanges: RecordedExchange[]): RecordedExchange[] {
+  return exchanges.map((e) => /\/package_search\?/.test(e.key)
+    ? { ...e, key: e.key.replace(/&include_private=false(?=&| |$)/, "") }
+    : e);
+}
 
 /**
  * Cases where our observation differs from ondata's on purpose (docs/test-parity.md, deviation
@@ -270,7 +282,7 @@ describe.runIf(ondataAvailable() && recordings.length > 0)("parity with ondata/c
         expect(rec.ondata).toBe(ONDATA_COMMIT);
         vi.resetModules();
         const ours = await ourClient();
-        const { output, misses, keys } = await replay(rec, ours);
+        const { output, misses, keys } = await replay(rec, ours, withoutIncludePrivateFalse(rec.exchanges));
         const deviation = DEVIATIONS[rec.case.id];
         if (deviation?.sendsNothing) expect(keys).toEqual([]);
         else expect(misses).toEqual([]);

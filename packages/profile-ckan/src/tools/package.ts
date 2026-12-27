@@ -5,7 +5,7 @@
  * with the JSON metadata links on the routed API base of ondata 9e52cfa (#598, D15), and the notes, facets,
  * MIME type and access-service endpoints kept on their line of ondata 55e6f57 (#616, D18), and a bare `*` sent as
  * `*:*` of ondata 4ed87ef (#608, D19), and the accent retry on the composed query of ondata 1daefce (#636, D25), noted in the search telemetry as
- * `accent_retry` of ondata 8f2c6ba (#638, D27).
+ * `accent_retry` of ondata 8f2c6ba (#638, D27), and `include_private` only on request of ondata bae0228 (#649, D30).
  */
 
 import { z } from "zod";
@@ -1076,10 +1076,11 @@ Typical workflow: ckan_status_show (check locale) → ckan_package_search (query
       const apiParams: Record<string, any> = {
         q: convertNowForExtraFields(effectiveQuery),
         rows: effectiveRows,
-        start: effectiveStart,
-        include_private: params.include_drafts
+        start: effectiveStart
       };
 
+      // Only when asked for: podatki.gov.si answers 400 to the parameter, even to `false`.
+      if (params.include_drafts) apiParams.include_private = true;
       if (params.fq) apiParams.fq = convertNowForExtraFields(params.fq);
       if (effectiveSort) apiParams.sort = effectiveSort;
       if (params.facet_field && params.facet_field.length > 0) {

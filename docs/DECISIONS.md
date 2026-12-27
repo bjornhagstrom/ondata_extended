@@ -2404,3 +2404,31 @@ The upstream watch (issue #64) is reviewed up to `c1e1d13`, the head of 2026-12-
 
 The ckan baseline moves in `scripts/upstream-watch.json`. ondata's changes after `c1e1d13` (v0.4.156 and v0.4.157,
 #649 to #662) are the next round.
+
+## 2026-12-26: ondata v0.4.156 and v0.4.157, part 1 of 5 (#649, #650, #652)
+
+ondata's changes after `c1e1d13` (#649 to #662) are reviewed in five branches, one per area, merged in order:
+small fixes and hints; notes in tool outputs (#654, #655, #657); the DataStore (#651, #656, #659); the daily copy of
+the portal list (#653); and last the tool descriptions (#660, #661) with the parity baseline moved to ondata
+`c4103d3` (v0.4.157) by recording again. The move is needed because #649 changes the request of every search and
+#660/#661 the description of every tool: a deviation per recorded case would be thrown away at the move. The
+upstream watch's ckan baseline moves with the last branch.
+
+This part:
+- **Ported:** `bae0228` (#649) and `ae59839` (#652), deviation D30 (`docs/test-parity.md`). `include_private` only
+  on request; hints for a 429, a 403 on a dataset that is not public and a SQL alias without `AS`; ondata's sentence
+  on its own rate-limit refusal. The limiter is the core's, whose message names no backend's habits, so the CKAN
+  profile adds the sentence where it maps the core's errors (rule 3). `cache_hit` describes the whole call: the rule
+  is in the core's `noteTelemetry` (one miss makes the call a miss), so it holds for every host, and the core's
+client notes a miss also for a request that fails without an answer or is refused by the rate limit, as ondata
+notes it before sending (found in review); and the vocabulary,
+  ecosystem and example services' log lines follow it too. Before, the last lookup won, which is what ondata had
+  fixed. The registry cache of `ckan_find_portals` notes its hit and its miss, as ondata's does; the miss matters
+  when a call waits on another call's download and sends nothing itself.
+- **Dismissed:** `1d5fe48` (#650), a type-check for ondata's own build: type annotations and declarations, no output
+  change. Its one runtime line stops `br` from reaching `DecompressionStream`, which does not take that format; the
+  core never hands `br` to `DecompressionStream` (it unpacks only an undeclared gzip body; a declared coding is the
+  runtime's, and the CKAN requests ask for `identity`), so it does not apply.
+- `73343b5` changes only ondata's `CLAUDE.md` (release notes); the watch ignores it.
+
+The parity replay drops the recorded `include_private=false` on our side until the baseline moves.
