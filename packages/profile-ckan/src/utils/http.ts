@@ -8,7 +8,8 @@
  * the hints of 4ed87ef (#608), 0dc8ce9 (#622), 17196f1 (#623) and dbe5bc2 (#629, `SQL_FUNCTION_REWRITES`),
  * `CkanNotApiError` and `describeNonCkanBody` of f6df426 (#624, #625), and `stripApiPath` of fead8c9 (#617); and
  * `CKAN_AUDIT_LOG` of 63deb9b (#606, D20); and the 429, `package_show` 403 and SQL alias hints of bae0228 (#649,
- * D30), whose rate-limit sentence is added in `ckanRequestError`.
+ * D30), whose rate-limit sentence is added in `ckanRequestError`; and the separate cache key for POST of be308a2 (#656,
+ * D32).
  * As ondata's decoder, the body is trimmed before it is parsed. `makeCkanRequest` keeps ondata's fetch path (the one its Worker runs: identity
  * encoding, browser User-Agent with one honest retry for an Anubis page, 30 s timeout covering
  * the body, five redirect hops, result cache with ondata's TTL table) but sends through the
@@ -435,7 +436,8 @@ export async function makeCkanRequest<T>(
 
   const ttl = getTtlForAction(action, ctx.cache.defaultTtlSeconds);
   const useCache = ctx.cache.enabled && opts.cache !== false && ttl > 0;
-  const cacheKey = useCache ? await ctx.cache.key([baseUrl, action, params]) : "";
+  // Kept apart: a caller repeats by POST what the portal answered wrongly to GET (ondata be308a2, #656).
+  const cacheKey = useCache ? await ctx.cache.key([baseUrl, opts.post ? `POST ${action}` : action, params]) : "";
 
   if (useCache) {
     const cached = await ctx.cache.get(cacheKey);

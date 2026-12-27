@@ -3,15 +3,19 @@
  *
  * Ported from ondata/ckan-mcp-server src/tools/datastore.ts at 09e8cdc (MIT, see NOTICE.md),
  * with the object `q` of ondata bbb4a26 (#603, D17) and the column-quoting line of the `sql` argument of
- * 4ed87ef (#608, D19), and the notes on empty results of d7c90d6 and 6856a74 (#654, #655, D31).
+ * 4ed87ef (#608, D19), and the notes on empty results of d7c90d6 and 6856a74 (#654, #655, D31), and of D32:
+ * the whole-table CSV link of 86f2c80 (#651), the POST retry for lost `filters` of be308a2 (#656) and
+ * `describeMissingTable` of d2c6497 (#659).
  */
 
 import { z } from "zod";
 import type { EngineContext } from "@ondata-extended/profile-contract";
-import { formatError, sanitizeInline } from "@ondata-extended/core";
+import { cleanText, formatError, safeUrlText, sanitizeInline } from "@ondata-extended/core";
 import { ResponseFormat, ResponseFormatSchema, defineTool, type CkanField } from "../types.js";
 import { makeCkanRequest, formatCkanError, CkanApiError } from "../utils/http.js";
 import { addDemoFooter, EMPTY_RESULT_NOTE } from "../utils/formatting.js";
+import { getDatastoreDumpUrl } from "../utils/portal-config.js";
+import { extractSourcePortal } from "../utils/url-generator.js";
 
 const MAX_TABLE_COLUMNS = 8;
 
@@ -39,6 +43,11 @@ function formatOmittedColumnsNote(allFields: string[], hint: string): string {
   return `\n> **Note**: the table above shows only the first ${MAX_TABLE_COLUMNS} of ${allFields.length} columns. Columns not shown: ${listed}${rest}. They do hold values — ${hint}\n`;
 }
 
+/** Whether the table has matching rows past the ones the portal returned. */
+function hasMoreRows(result: { records?: unknown[]; total?: number }, offset: number): boolean {
+  return (result.total ?? 0) > offset + (result.records?.length ?? 0);
+}
+
 export function formatDatastoreSearchMarkdown(
   result: { fields?: { id: string; type: string }[]; records?: Record<string, unknown>[]; total?: number },
   serverUrl: string,
@@ -50,7 +59,12 @@ export function formatDatastoreSearchMarkdown(
   markdown += `**Server**: ${serverUrl}\n`;
   markdown += `**Resource ID**: \`${resourceId}\`\n`;
   markdown += `**Total Records**: ${result.total || 0}\n`;
-  markdown += `**Returned**: ${result.records ? result.records.length : 0} records\n\n`;
+  markdown += `**Returned**: ${result.records ? result.records.length : 0} records\n`;
+  if (hasMoreRows(result, offset)) {
+    // Up here, not next to the paging hint: the character limit cuts the end of the text.
+    markdown += `**Whole table as CSV**: ${safeUrlText(getDatastoreDumpUrl(serverUrl, resourceId))} (all rows, without the filters of this call; not checked: if it does not return CSV, page with \`offset\`)\n`;
+  }
+  markdown += '\n';
 
   const declaredFields = (result.fields || []).filter((f: CkanField) => f.id !== '_full_text');
   if (declaredFields.length > 0) {
@@ -86,7 +100,7 @@ export function formatDatastoreSearchMarkdown(
     markdown += `\n> **Note**: ${EMPTY_RESULT_NOTE}\n`;
   }
 
-  if (result.total && result.total > offset + (result.records?.length || 0)) {
+  if (hasMoreRows(result, offset)) {
     const nextOffset = offset + limit;
     markdown += `**More results available**: Use \`offset: ${nextOffset}\` for next page.\n`;
   }
@@ -182,6 +196,56 @@ async function runDatastoreSql(ctx: EngineContext, serverUrl: string, sql: strin
 }
 
 /**
+ * CKAN repeats in its answer the `filters` it applied. donnees.montreal.ca loses them on
+ * GET and answers with the whole table, as if it were the filtered result; the same query
+ * by POST works. Checked by ondata on 2026-12-24: 14 of 15 portals apply and repeat them on GET.
+ */
+async function runDatastoreSearch(ctx: EngineContext, serverUrl: string, apiParams: Record<string, any>, filtered: boolean): Promise<any> {
+  const lost = (result: any) => filtered && !result?.filters;
+  let result = await makeCkanRequest<any>(ctx, serverUrl, "datastore_search", apiParams);
+  if (lost(result)) {
+    result = await makeCkanRequest<any>(ctx, serverUrl, "datastore_search", apiParams, { post: true });
+    if (lost(result)) {
+      throw new Error("The portal ignored `filters` and returned unfiltered rows, so they are not shown.\n→ Try `q: {\"column\":\"word\"}`, or a WHERE clause with `ckan_datastore_search_sql` if the portal has it.");
+    }
+  }
+  return result;
+}
+
+const MAX_FILE_URL_LENGTH = 2000;
+
+/**
+ * The message for a 404 on a resource that exists, or null when the usual one applies.
+ * The resource can be a file outside the DataStore, or one the portal marks
+ * `datastore_active: true` without having its table (58 of 385 on dati.comune.messina.it,
+ * counted by ondata 2026-12-24): there, "pick a resource where `datastore_active` is true" leads nowhere.
+ */
+async function describeMissingTable(ctx: EngineContext, error: unknown, serverUrl: string, resourceId: string): Promise<string | null> {
+  // Without a reason of its own the 404 is not CKAN's: the address is wrong, not the resource.
+  if (!(error instanceof CkanApiError) || error.status !== 404 || !error.ckanReason) return null;
+  let resource: { datastore_active?: unknown; format?: unknown; url?: unknown };
+  try {
+    resource = await makeCkanRequest(ctx, serverUrl, "resource_show", { id: resourceId });
+  } catch {
+    return null;
+  }
+  const flag = resource.datastore_active === true ? ", although the portal marks it `datastore_active: true`" : "";
+  const format = typeof resource.format === "string" && resource.format ? ` (${sanitizeInline(cleanText(resource.format, 40))})` : "";
+  const usable = typeof resource.url === "string" && resource.url.length <= MAX_FILE_URL_LENGTH && /^https?:\/\//i.test(resource.url.trim());
+  const file = usable
+    ? `File${format}: ${safeUrlText(resource.url)} (link not checked).`
+    : "The portal gives no usable file link for it.";
+  // A harvested resource keeps its source's flag, not its table. Not probed: the host comes
+  // from the portal's data, and `ckan_list_resources` contacts it only on request.
+  const source = usable ? extractSourcePortal(resource.url as string, serverUrl) : null;
+  // Through `safeUrlText`, unlike ondata: the host comes from the portal's data and may hold a backtick.
+  const elsewhere = source
+    ? ` It comes from another portal, which may have the table: try \`ckan_datastore_search\` with server_url ${safeUrlText(source.portalUrl)} and resource_id \`${source.resourceId}\`.`
+    : "";
+  return `${error.message}\n→ The resource exists but has no table in the DataStore${flag}, so it cannot be queried here.${elsewhere} ${file}`;
+}
+
+/**
  * DataStore search
  */
 export const datastoreSearch = defineTool({
@@ -194,6 +258,10 @@ The DataStore allows SQL-like queries on tabular data. Not all resources have Da
 The response always includes a Fields section listing all available column names and types.
 Use limit=0 to discover column names without fetching data — do this before using filters
 to avoid guessing column names and getting HTTP 400 errors.
+
+When more rows exist than returned, the response gives the URL of the whole table as CSV
+(full_table_csv_url in JSON). If you need all rows, download that file instead of paging:
+it ignores the filters of the call.
 
 Args:
   - server_url (string): Base URL of CKAN server
@@ -254,19 +322,18 @@ Typical workflow: ckan_package_search → ckan_package_show (find resource_id wi
       if (params.fields) apiParams.fields = params.fields.join(',');
       if (params.sort) apiParams.sort = params.sort;
 
-      const result = await makeCkanRequest<any>(
-        ctx,
-        params.server_url,
-        'datastore_search',
-        apiParams
-      );
+      const filtered = Object.keys(params.filters ?? {}).length > 0;
+      const result = await runDatastoreSearch(ctx, params.server_url, apiParams, filtered);
 
       if (params.response_format === ResponseFormat.JSON) {
         // `limit: 0` or an offset past the end return no rows of a table that has some.
         const emptyTable = !result.records?.length && !result.total;
         const compact = {
           ...compactDatastoreResult(result),
-          ...(emptyTable ? { _note: EMPTY_RESULT_NOTE } : {})
+          ...(emptyTable ? { _note: EMPTY_RESULT_NOTE } : {}),
+          ...(hasMoreRows(result, params.offset)
+            ? { full_table_csv_url: getDatastoreDumpUrl(params.server_url, params.resource_id) }
+            : {})
         };
         return {
           content: [{ type: "text", text: ctx.output.truncateJson(compact) }]
@@ -278,8 +345,10 @@ Typical workflow: ckan_package_search → ckan_package_show (find resource_id wi
         content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
       };
     } catch (error) {
+      const message = await describeMissingTable(ctx, error, params.server_url, params.resource_id)
+        ?? formatCkanError(error, "ckan_datastore_search");
       return {
-        content: [{ type: "text", text: formatError(formatCkanError(error, "ckan_datastore_search"), params.response_format === ResponseFormat.JSON) }],
+        content: [{ type: "text", text: formatError(message, params.response_format === ResponseFormat.JSON) }],
         isError: true
       };
     }

@@ -2454,3 +2454,21 @@ The parity replay drops the recorded `include_private=false` on our side until t
   every language, as ondata documents it. ondata documents the new fields in its `docs/JSON-OUTPUT.md`; this
   repository keeps no copy of that file, so the deviation entry is where they are described. The language tags in
   the note are the portal's keys, limited by ondata's pattern to letters, digits, `-` and `_`; kept as ondata has it.
+
+## 2026-12-27: ondata v0.4.156 and v0.4.157, part 3 of 5 (#651, #656, #659)
+
+- **Ported:** `86f2c80` (#651), `be308a2` (#656) and `d2c6497` (#659), deviation D32 (`docs/test-parity.md`).
+  `ckan_datastore_search` gives the whole-table CSV link when there are rows past the page, never with the call's
+  filters (some portals ignore them on the dump); repeats a filtered search by POST when the portal's answer does not
+  list the filters, and fails rather than return unfiltered rows; and on a CKAN 404 looks the resource up, to say
+  that it has no table and give its file. All in the CKAN profile (rule 3).
+- ondata's separate cache key for POST (`src/utils/http.ts`) goes into the profile's `makeCkanRequest`, where the
+  key is built. The core's own HTTP cache already keys by method and body; the profile's cache sits above it and
+  needed the same split, or the GET answer that lost the filters and the POST answer would share one entry.
+- The parity cases with rows past the page (six `datastore_search` cases) take exactly the link out of our output
+  before the comparison, until the baseline moves. The lookup on a 404 is not reached by the recorded
+  `datastore-search-missing` case: Milan's 404 is an HTML page, with no CKAN reason.
+
+- From the review: the source portal named in the missing-table error is written with `safeUrlText`, as other URLs
+  from portal data are (rule 6); ondata puts the host in a code span of its own, which a backtick in the host closes
+  (`new URL` keeps it). The text is the same for every other host. Not raised upstream from here: it is Björn's call.

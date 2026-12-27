@@ -211,6 +211,34 @@ function withoutD31(ours: Observed): Observed {
   });
   return { ...ours, text };
 }
+/**
+ * D32: ondata 86f2c80 (#651), ported ahead of the baseline, gives the whole-table CSV link when the
+ * table has rows past the ones returned: `full_table_csv_url` in JSON, a `**Whole table as CSV**`
+ * line under `**Returned**` in Markdown. Removed here, after a check that it is the dump URL of the
+ * case's own resource; nothing else may differ.
+ */
+const MILAN_DUMP = "https://dati.comune.milano.it/datastore/dump/7301d0f4-0394-41f6-ad91-5191dc4933a8";
+function withoutD32(ours: Observed): Observed {
+  if (ours.text.trimStart().startsWith("{")) {
+    expect(ours.text).toBe(JSON.stringify(JSON.parse(ours.text), null, 2));
+    const { full_table_csv_url, ...rest } = JSON.parse(ours.text);
+    expect(full_table_csv_url).toBe(MILAN_DUMP);
+    return { ...ours, text: JSON.stringify(rest, null, 2) };
+  }
+  const line = `**Whole table as CSV**: \`${MILAN_DUMP}\` (all rows, without the filters of this call; not checked: if it does not return CSV, page with \`offset\`)\n`;
+  expect(ours.text.split(line)).toHaveLength(2);
+  expect(ours.text).toContain(`records\n${line}\n`);
+  return { ...ours, text: ours.text.replace(line, "") };
+}
+for (const caseId of ["datastore-search-json", "datastore-search-md", "datastore-search-filters-json", "datastore-search-filters-md", "datastore-search-columns-json"]) {
+  DEVIATIONS[caseId] = {
+    id: "D32",
+    check(ours, theirs) {
+      expect(withoutD32(ours)).toEqual(theirs);
+    }
+  };
+}
+
 for (const caseId of [
   "canada-show-json", "canada-show-md", "datastore-search-columns-md", "list-resources-italy-json", "list-resources-italy-md",
   "list-resources-json", "list-resources-md", "package-show-italy-json", "package-show-italy-md", "package-show-json",
@@ -225,6 +253,14 @@ for (const caseId of [
     }
   };
 }
+// Both: the empty page of column discovery (D31) on a table with rows past it (D32).
+DEVIATIONS["datastore-search-columns-md"] = {
+  id: "D31, D32",
+  check(ours, theirs) {
+    expect(ours.text).not.toBe(theirs.text);
+    expect(withoutD31(withoutD32(ours))).toEqual(theirs);
+  }
+};
 
 /**
  * Tool list entries that differ from ondata's at 09e8cdc on purpose: each gives ondata's entry
@@ -285,13 +321,19 @@ const LIST_DEVIATIONS: Record<string, { id: string; expected(theirs: ToolEntry, 
       };
     }
   },
-  /** D17: ondata bbb4a26 (#603) lets ckan_datastore_search take `q` as a string or { column: word }. */
+  /**
+   * D17: ondata bbb4a26 (#603) lets ckan_datastore_search take `q` as a string or { column: word }.
+   * D32: ondata 86f2c80 (#651) tells of the whole-table CSV link.
+   */
   ckan_datastore_search: {
-    id: "D17",
+    id: "D17, D32",
     expected(theirs) {
+      const csv = replaceOnce(theirs.description,
+        "to avoid guessing column names and getting HTTP 400 errors.\n\n",
+        "to avoid guessing column names and getting HTTP 400 errors.\n\nWhen more rows exist than returned, the response gives the URL of the whole table as CSV\n(full_table_csv_url in JSON). If you need all rows, download that file instead of paging:\nit ignores the filters of the call.\n\n");
       return {
         ...theirs,
-        description: replaceOnce(theirs.description,
+        description: replaceOnce(csv,
           "  - q (string): Full-text search query (optional)\n",
           "  - q (string | object): Full-text search (optional). A string searches all fields; an object such as { \"column\": \"word\" } searches only that column. Some portals refuse whole-table full-text search on large tables but accept the column form\n"),
         inputSchema: { ...theirs.inputSchema, properties: { ...theirs.inputSchema.properties, q: {

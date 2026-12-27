@@ -1,6 +1,7 @@
 /**
  * Ported from ondata/ckan-mcp-server src/utils/portal-config.ts at 09e8cdc (MIT, see NOTICE.md),
- * with `getPortalActionBase` of ondata 9e52cfa (#598, D15) and `stripApiPath` of fead8c9 (#617, D19).
+ * with `getPortalActionBase` of ondata 9e52cfa (#598, D15) and `stripApiPath` of fead8c9 (#617, D19),
+ * and `getDatastoreDumpUrl` of 86f2c80 (#651, D32).
  */
 
 import portalsConfig from '../portals.json';
@@ -146,12 +147,12 @@ export function getPortalApiPath(serverUrl: string): string {
 }
 
 /**
- * The action endpoint base a request to `serverUrl` really goes to: configured
- * portals are routed by hostname, as `makeCkanRequest` does, so a link built from
- * the caller's spelling can miss the API (data.gov.au answers only under /data).
- * (ondata 9e52cfa, #598)
+ * The site address a request to `serverUrl` really goes to: configured portals are
+ * routed by hostname, as `makeCkanRequest` does, so a link built from the caller's
+ * spelling can miss the API (data.gov.au answers only under /data).
+ * (ondata 9e52cfa, #598; split out in 86f2c80, #651)
  */
-export function getPortalActionBase(serverUrl: string): string {
+function getRoutedBase(serverUrl: string): string {
   serverUrl = stripApiPath(serverUrl);
   let base = serverUrl;
   try {
@@ -159,8 +160,22 @@ export function getPortalActionBase(serverUrl: string): string {
   } catch {
     // Keep the provided URL if parsing fails
   }
-  base = base.replace(/\/$/, '');
+  return base.replace(/\/$/, '');
+}
+
+/** The action endpoint base a request to `serverUrl` really goes to. */
+export function getPortalActionBase(serverUrl: string): string {
+  const base = getRoutedBase(serverUrl);
   return `${base}${getPortalApiPath(base)}`;
+}
+
+/**
+ * CSV download of a whole DataStore table (ondata 86f2c80, #651). Never add `filters`, `q`
+ * or `fields`: donnees.montreal.ca ignores them here without an error and returns every row
+ * (checked by ondata 2026-12-24), so a filtered link would give wrong data on some portals.
+ */
+export function getDatastoreDumpUrl(serverUrl: string, resourceId: string): string {
+  return `${getRoutedBase(serverUrl)}/datastore/dump/${encodeURIComponent(resourceId)}`;
 }
 
 export function requiresMultilingualNormalization(serverUrl: string): boolean {
