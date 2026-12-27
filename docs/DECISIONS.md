@@ -2432,3 +2432,25 @@ notes it before sending (found in review); and the vocabulary,
 - `73343b5` changes only ondata's `CLAUDE.md` (release notes); the watch ignores it.
 
 The parity replay drops the recorded `include_private=false` on our side until the baseline moves.
+
+## 2026-12-27: ondata v0.4.156 and v0.4.157, part 2 of 5 (#654, #655, #657)
+
+- **Ported:** `d7c90d6` (#654), `6856a74` (#655) and `d3c4a26` (#657), deviation D31 (`docs/test-parity.md`).
+  The tools say in their output what is missing: `_note` in JSON when nothing is found (not for an empty page of a
+  result that has data), and that resource URLs were not checked. They show the license of the dataset and of each
+  resource (DCAT puts it on the distribution), with `license_declared` and a warning when neither level declares
+  one, and "No rows returned by this call: N match" for an empty page of a table that has rows. Portals with one
+  text per language (opendata.swiss) get one string per title, name and description, English when there is one,
+  with a note naming the languages left out; `ckan_find_relevant_datasets` scores every language. The texts are the
+  CKAN profile's (rule 3); nothing in the core changes.
+- The parity cases whose recorded output lacks these additions (12, `package_show`, `list_resources` and one
+  `datastore_search`) are checked by taking exactly the additions out of our output and comparing the rest to
+  ondata's byte for byte, until the baseline moves.
+- Found while testing: the timeout test of `ckan_status_show` could hang when the 50 ms ran out before the fake
+  `fetch` was called (a cold start), since an aborted signal fires no more events. The fake now refuses an
+  already aborted signal, as `fetch` does.
+- From the review: the deviation entry now states what changes for existing readers (a per-language text was an
+  object in the JSON and is now a string; three Markdown lines and the table's column order) and the way back to
+  every language, as ondata documents it. ondata documents the new fields in its `docs/JSON-OUTPUT.md`; this
+  repository keeps no copy of that file, so the deviation entry is where they are described. The language tags in
+  the note are the portal's keys, limited by ondata's pattern to letters, digits, `-` and `_`; kept as ondata has it.

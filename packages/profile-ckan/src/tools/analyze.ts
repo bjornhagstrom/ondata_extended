@@ -2,13 +2,14 @@
  * CKAN Analyze Datasets tool
  *
  * Ported from ondata/ckan-mcp-server src/tools/analyze.ts at 09e8cdc (MIT, see NOTICE.md), with
- * errors kept on their line of ondata 55e6f57 (#616, D18).
+ * errors kept on their line of ondata 55e6f57 (#616, D18), and one text per language of d3c4a26 (#657, D31).
  */
 
 import { z } from "zod";
 import { formatError, sanitizeInline } from "@ondata-extended/core";
 import { ResponseFormat, ResponseFormatSchema, defineTool, type CkanPackage, type CkanField } from "../types.js";
 import { makeCkanRequest, formatCkanError } from "../utils/http.js";
+import { localize, noteLanguages } from "../utils/multilingual.js";
 import { addDemoFooter } from "../utils/formatting.js";
 
 interface CkanFieldWithInfo extends CkanField {
@@ -139,12 +140,12 @@ Typical workflow: ckan_analyze_datasets → ckan_datastore_search (with known fi
   },
   async handler(params, ctx) {
     try {
-      const searchResult = await makeCkanRequest<PackageSearchResult>(
+      const searchResult = localize(await makeCkanRequest<PackageSearchResult>(
         ctx,
         params.server_url,
         'package_search',
         { q: params.q, rows: params.rows }
-      );
+      ));
 
       const datasets = searchResult.results || [];
 
@@ -183,7 +184,7 @@ Typical workflow: ckan_analyze_datasets → ckan_datastore_search (with known fi
 
       if (params.response_format === ResponseFormat.JSON) {
         return {
-          content: [{ type: "text" as const, text: ctx.output.truncateJson({ total: searchResult.count, datasets: analyzed }) }]
+          content: [{ type: "text" as const, text: ctx.output.truncateJson(noteLanguages({ total: searchResult.count, datasets: analyzed }, searchResult)) }]
         };
       }
 
@@ -194,7 +195,7 @@ Typical workflow: ckan_analyze_datasets → ckan_datastore_search (with known fi
         analyzed
       );
       return {
-        content: [{ type: "text" as const, text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
+        content: [{ type: "text" as const, text: ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, searchResult))) }]
       };
     } catch (error) {
       return {

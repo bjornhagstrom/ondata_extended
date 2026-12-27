@@ -9,6 +9,8 @@ import { ckanClient, fetchedUrl, jsonResponse, mockFetch, stubPublicDns } from "
 
 const hang = (_input: unknown, init?: RequestInit) =>
   new Promise<Response>((_resolve, reject) => {
+    // The 50 ms can run out before `fetch` is called (a cold start): an aborted signal fires no more events.
+    if (init?.signal?.aborted) return reject(new DOMException("aborted", "AbortError"));
     init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
   });
 

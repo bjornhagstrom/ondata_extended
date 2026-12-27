@@ -162,6 +162,71 @@ for (const caseId of ["datastore-sql-bad-column-md", "datastore-sql-bad-column-j
 }
 
 /**
+ * D31: ondata d7c90d6 (#654) and 6856a74 (#655), ported ahead of the baseline, add to the output of
+ * ckan_package_show, ckan_list_resources and ckan_datastore_search: the license of the dataset and of each
+ * resource, a note that resource URLs were not checked, and "No rows returned by this call" for an empty page of a
+ * table that has rows. Our observation, with exactly these additions taken out, must be ondata's to the byte;
+ * the additions themselves are checked by the ported tests (resource-license, explicit-absence).
+ * The notes are ondata's words, written out here so that a change to ours fails.
+ */
+const EMPTY_RESULT_NOTE = "No data was found on this portal. Do not use information from other sources to supplement this result.";
+const UNCHECKED_URLS_NOTE = "Resource URLs were not checked by this call. A 403 or 404 may come from the portal's download policy: it does not prove that the data is gone.";
+function withoutD31(ours: Observed): Observed {
+  const strip = (value: any): any => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const { license_declared, license_title, _note, resources, ...rest } = value;
+    const out: any = { ...rest };
+    // ckan_package_show had license_title before; ckan_list_resources gets it new, next to license_declared.
+    if (license_title !== undefined && !("dataset_id" in value)) out.license_title = license_title;
+    if (_note !== undefined && _note !== UNCHECKED_URLS_NOTE) out._note = _note;
+    if (resources !== undefined) out.resources = Array.isArray(resources)
+      ? resources.map(({ license, license_url, ...r }: any) => r)
+      : resources;
+    // Keep ondata's key order: put the remaining keys back where they were.
+    return Object.fromEntries(Object.keys(value).filter((k) => k in out).map((k) => [k, out[k]]));
+  };
+  if (ours.text.trimStart().startsWith("{")) {
+    // Re-serialized below, so our own text must be in the form ondata's is (indented, not cut to compact).
+    expect(ours.text).toBe(JSON.stringify(JSON.parse(ours.text), null, 2));
+    return { ...ours, text: JSON.stringify(strip(JSON.parse(ours.text)), null, 2), extra: strip(ours.extra) };
+  }
+  const resources = ours.text.indexOf("## Resources");
+  const head = resources < 0 ? ours.text : ours.text.slice(0, resources);
+  let tail = resources < 0 ? "" : ours.text.slice(resources);
+  tail = tail.replace(/^- \*\*License\*\*: .*\n/gm, "");
+  let text = (head + tail)
+    .split(`> **Note**: ${UNCHECKED_URLS_NOTE}\n\n`).join("")
+    .replace(/^\*\*Dataset License\*\*: .*\n/m, "")
+    .replace(/^No rows returned by this call: (\d+) match\.\n\n/m, (_m, n: string) => {
+      // The count is the table's total, as the header gives it.
+      expect(head).toContain(`**Total Records**: ${n}\n`);
+      return `No records found.\n\n> **Note**: ${EMPTY_RESULT_NOTE}\n`;
+    });
+  // The License column of ckan_list_resources, the fifth of six; cells escape their own `|`.
+  text = text.replace(/^\|.*\|$/gm, (row) => {
+    const cells = row.slice(2, -2).split(/(?<!\\) \| /);
+    if (cells.length !== 6) return row;
+    if (cells[0] === "Name") expect(cells[4]).toBe("License");
+    return `| ${[...cells.slice(0, 4), cells[5]].join(" | ")} |`;
+  });
+  return { ...ours, text };
+}
+for (const caseId of [
+  "canada-show-json", "canada-show-md", "datastore-search-columns-md", "list-resources-italy-json", "list-resources-italy-md",
+  "list-resources-json", "list-resources-md", "package-show-italy-json", "package-show-italy-md", "package-show-json",
+  "package-show-md", "smoke-01"
+]) {
+  DEVIATIONS[caseId] = {
+    id: "D31",
+    check(ours, theirs) {
+      // The recorded answer must miss what the port adds, or this case would not test the change.
+      expect(ours.text).not.toBe(theirs.text);
+      expect(withoutD31(ours)).toEqual(theirs);
+    }
+  };
+}
+
+/**
  * Tool list entries that differ from ondata's at 09e8cdc on purpose: each gives ondata's entry
  * with exactly the change of the ported upstream commit applied; the rest must still be equal.
  */

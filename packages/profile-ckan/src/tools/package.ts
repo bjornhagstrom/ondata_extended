@@ -5,7 +5,9 @@
  * with the JSON metadata links on the routed API base of ondata 9e52cfa (#598, D15), and the notes, facets,
  * MIME type and access-service endpoints kept on their line of ondata 55e6f57 (#616, D18), and a bare `*` sent as
  * `*:*` of ondata 4ed87ef (#608, D19), and the accent retry on the composed query of ondata 1daefce (#636, D25), noted in the search telemetry as
- * `accent_retry` of ondata 8f2c6ba (#638, D27), and `include_private` only on request of ondata bae0228 (#649, D30).
+ * `accent_retry` of ondata 8f2c6ba (#638, D27), and `include_private` only on request of ondata bae0228 (#649, D30),
+ * and the output notes, resource licenses and one text per language of ondata d7c90d6, 6856a74 and d3c4a26
+ * (#654, #655, #657, D31).
  */
 
 import { z } from "zod";
@@ -14,7 +16,9 @@ import { formatBytes, formatDate, formatError, safeUrlText, sanitizeInline } fro
 import { ResponseFormat, ResponseFormatSchema, defineTool, type CkanTag, type CkanResource, type CkanPackage } from "../types.js";
 import { makeCkanRequest, formatCkanError } from "../utils/http.js";
 import { recordSearchResults, type AccentRetry } from "../utils/search-telemetry.js";
-import { addDemoFooter, wrapUntrusted } from "../utils/formatting.js";
+import { addDemoFooter, wrapUntrusted, EMPTY_RESULT_NOTE, UNCHECKED_URLS_NOTE } from "../utils/formatting.js";
+import { readResourceLicense, licenseStatus } from "../utils/license.js";
+import { localize, joinLanguages, noteLanguages } from "../utils/multilingual.js";
 import { getDatasetSchema, renderSchemaFields, formatFieldsMarkdown, type RenderedField } from "../utils/scheming.js";
 import { getDatasetViewUrl, extractSourcePortal } from "../utils/url-generator.js";
 import { resolveSearchQuery, normalizeMatchAll, stripAccents, hasAccents, isPlainMultiTermQuery, buildOrQuery, mayNeedTextWrapping, hasExplicitBooleanOperator } from "../utils/search.js";
@@ -523,7 +527,7 @@ export const formatPackageShowMarkdown = (result: CkanPackage, serverUrl: string
   if (result.author_email) markdown += `- **Author Email**: ${sanitizeInline(result.author_email)}\n`;
   if (result.maintainer) markdown += `- **Maintainer**: ${sanitizeInline(result.maintainer)}\n`;
   if (result.maintainer_email) markdown += `- **Maintainer Email**: ${sanitizeInline(result.maintainer_email)}\n`;
-  markdown += `- **License**: ${sanitizeInline(result.license_title || result.license_id || 'Not specified')}\n`;
+  markdown += `- **License**: ${sanitizeInline(result.license_title || result.license_id || 'Not specified on the dataset')}\n`;
   markdown += `- **State**: ${sanitizeInline(result.state)}\n`;
   markdown += `- **Created**: ${formatDate(result.metadata_created)}\n`;
   if (result.issued) {
@@ -557,6 +561,8 @@ export const formatPackageShowMarkdown = (result: CkanPackage, serverUrl: string
     markdown += `- **Temporal Coverage (dct:temporal)**: ${sanitizeInline(spans.join("; "))}\n`;
   }
   markdown += `\n`;
+  const { warning: licenseWarning } = licenseStatus(result);
+  if (licenseWarning) markdown += `> **Note**: ${licenseWarning}\n\n`;
 
   if (result.organization) {
     markdown += `## Organization\n\n`;
@@ -583,12 +589,15 @@ export const formatPackageShowMarkdown = (result: CkanPackage, serverUrl: string
 
   if (result.resources && result.resources.length > 0) {
     markdown += `## Resources (${result.resources.length})\n\n`;
+    if (result.resources.some((r: CkanResource) => r.url)) markdown += `> **Note**: ${UNCHECKED_URLS_NOTE}\n\n`;
     for (const resource of result.resources) {
       markdown += `### ${sanitizeInline(resource.name || 'Unnamed Resource')}\n\n`;
       markdown += `- **ID**: \`${sanitizeInline(resource.id)}\`\n`;
       markdown += `- **Format**: ${sanitizeInline(resource.format || 'Unknown')}\n`;
       if (resource.description) markdown += `- **Description**:\n\n${wrapUntrusted(resource.description)}\n\n`;
       markdown += `- **URL**: ${safeUrlText(resource.url)}\n`;
+      const { license, license_url } = readResourceLicense(resource);
+      if (license) markdown += `- **License**: ${sanitizeInline(license)}${license_url ? ` (${sanitizeInline(license_url)})` : ''}\n`;
       const accessServices = parseAccessServices(resource);
       const accessEndpoints = extractServiceEndpoints(accessServices);
       if (accessEndpoints.length > 0) {
@@ -792,6 +801,8 @@ export const shownFieldNames = (result: CkanPackage, format: ResponseFormat): Se
 };
 
 export function compactPackageShow(result: CkanPackage, serverUrl?: string): object {
+  const { license_declared, warning } = licenseStatus(result);
+  const notes = [warning, (result.resources || []).some((r: CkanResource) => r.url) ? UNCHECKED_URLS_NOTE : null].filter(Boolean);
   return {
     id: result.id,
     name: result.name,
@@ -804,6 +815,7 @@ export function compactPackageShow(result: CkanPackage, serverUrl?: string): obj
     tags: (result.tags || []).map((t: CkanTag) => t.name),
     state: result.state,
     license_title: result.license_title || result.license_id || null,
+    license_declared,
     metadata_created: result.metadata_created,
     metadata_modified: result.metadata_modified,
     issued: result.issued || null,
@@ -822,12 +834,14 @@ export function compactPackageShow(result: CkanPackage, serverUrl?: string): obj
       name: r.name || null,
       format: r.format || null,
       url: r.url || null,
+      ...readResourceLicense(r),
       size: r.size || null,
       datastore_active: r.datastore_active ?? null,
       created: r.created || null,
       last_modified: r.last_modified || null,
       ...(serverUrl ? { api_json_url: `${getPortalActionBase(serverUrl)}/resource_show?id=${r.id}` } : {})
     })),
+    ...(notes.length > 0 ? { _note: notes.join(' ') } : {}),
     ...(serverUrl ? {
       view_url: getDatasetViewUrl(serverUrl, result),
       api_json_url: `${getPortalActionBase(serverUrl)}/package_show?id=${result.id}`
@@ -1088,12 +1102,12 @@ Typical workflow: ckan_status_show (check locale) → ckan_package_search (query
         apiParams['facet.limit'] = params.facet_limit;
       }
 
-      let result = await makeCkanRequest<any>(
+      let result = localize(await makeCkanRequest<any>(
         ctx,
         params.server_url,
         'package_search',
         apiParams
-      );
+      ));
 
       let accentFallbackUsed = false;
       let accentRetry: AccentRetry | undefined;
@@ -1108,12 +1122,12 @@ Typical workflow: ckan_status_show (check locale) → ckan_package_search (query
           // parser that ignores booleans.
           parserOverride
         );
-        const fallbackResult = await makeCkanRequest<any>(
+        const fallbackResult = localize(await makeCkanRequest<any>(
           ctx,
           params.server_url,
           'package_search',
           { ...apiParams, q: convertNowForExtraFields(strippedEffective) }
-        );
+        ));
         if (fallbackResult.count > 0) {
           result = fallbackResult;
           accentFallbackUsed = true;
@@ -1128,7 +1142,8 @@ Typical workflow: ckan_status_show (check locale) → ckan_package_search (query
           params.server_url,
           effectiveQuery !== params.q ? effectiveQuery : undefined
         );
-        const text = ctx.output.truncateJson(compact);
+        // `rows: 0` or a page past the end return no rows of a search that matched.
+        const text = ctx.output.truncateJson(noteLanguages(result.count ? compact : { ...compact, _note: EMPTY_RESULT_NOTE }, result));
         recordSearchResults(ctx, result.count ?? 0, effectiveStart, result.results ?? [], text, accentRetry);
         return {
           content: [{ type: "text", text }]
@@ -1219,9 +1234,11 @@ ${hvdNote}`;
           markdown += `- **Modified**: ${formatDate(pkg.metadata_modified)}\n`;
           markdown += `- **Link**: ${getDatasetViewUrl(params.server_url, pkg)}\n\n`;
         }
+      } else if (result.count > 0) {
+        markdown += `No datasets on this page: ${result.count} match the query.\n`;
       } else {
         markdown += `No datasets found matching your query.\n`;
-        markdown += `\n> **Note**: No data was found on this portal. Do not use information from other sources to supplement this result.\n`;
+        markdown += `\n> **Note**: ${EMPTY_RESULT_NOTE}\n`;
         if (isPlainMultiTermQuery(params.q)) {
           // CKAN's dismax applies mm='2<-1 5<80%', so a plain multi-term query is
           // already a partial match: spelling out OR relaxes it the rest of the way
@@ -1240,7 +1257,7 @@ ${hvdNote}`;
         }
       }
 
-      const text = ctx.output.truncateText(addDemoFooter(ctx, markdown));
+      const text = ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, result)));
       recordSearchResults(ctx, result.count ?? 0, effectiveStart, result.results ?? [], text, accentRetry);
       return {
         content: [{ type: "text", text }]
@@ -1381,7 +1398,8 @@ Typical workflow: ckan_find_relevant_datasets → ckan_package_show (inspect top
       const fillHits: CkanPackage[] = (fillResult?.results ?? []).filter((d: CkanPackage) => !seen.has(d.id));
 
       const scoreOne = (dataset: CkanPackage, fullCoverage: boolean) => {
-        const { total, breakdown } = scoreDatasetRelevance(params.query, dataset, weights, fullCoverage);
+        // On every language: the query may not be in the one shown.
+        const { total, breakdown } = scoreDatasetRelevance(params.query, joinLanguages(dataset), weights, fullCoverage);
         return { dataset, score: total, breakdown };
       };
       const scored = [
@@ -1392,8 +1410,10 @@ Typical workflow: ckan_find_relevant_datasets → ckan_package_show (inspect top
 
       scored.sort((a, b) => b.score - a.score);
 
-      const top = scored.slice(0, params.limit).map((item) => {
-        const dataset = item.dataset;
+      const best = scored.slice(0, params.limit);
+      const shown = localize(best.map((item) => item.dataset));
+      const top = best.map((item, i) => {
+        const dataset = shown[i];
         return {
           id: dataset.id,
           name: dataset.name,
@@ -1413,11 +1433,12 @@ Typical workflow: ckan_find_relevant_datasets → ckan_package_show (inspect top
         total_results: searchResult.count ?? 0,
         all_terms_results: strictResult ? (strictResult.count ?? 0) : null,
         returned: top.length,
-        results: top
+        results: top,
+        ...(top.length === 0 ? { _note: EMPTY_RESULT_NOTE } : {})
       };
 
       if (params.response_format === ResponseFormat.JSON) {
-        const jsonResult = ctx.output.json(payload);
+        const jsonResult = ctx.output.json(noteLanguages(payload, shown));
         recordSearchResults(ctx, payload.total_results, 0, top, jsonResult.content[0].text);
         return jsonResult;
       }
@@ -1439,7 +1460,7 @@ Typical workflow: ckan_find_relevant_datasets → ckan_package_show (inspect top
 
       if (top.length === 0) {
         markdown += 'No datasets matched the query terms.\n';
-        markdown += `\n> **Note**: No data was found on this portal. Do not use information from other sources to supplement this result.\n`;
+        markdown += `\n> **Note**: ${EMPTY_RESULT_NOTE}\n`;
         if (isPlainMultiTermQuery(params.query)) {
           // Same tip as ckan_package_search: one or two absent terms are enough to
           // fail `mm`. On dati.comune.milano.it `popolazione residente cittadinanza
@@ -1471,7 +1492,7 @@ Typical workflow: ckan_find_relevant_datasets → ckan_package_show (inspect top
         });
       }
 
-      const text = ctx.output.truncateText(addDemoFooter(ctx, markdown));
+      const text = ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, shown)));
       recordSearchResults(ctx, payload.total_results, 0, top, text);
       return {
         content: [{ type: "text", text }]
@@ -1549,7 +1570,7 @@ Typical workflow: ckan_package_show → pick a resource with datastore_active=tr
   },
   async handler(params, ctx) {
     try {
-      const result = await makeCkanRequest<any>(
+      const result = localize(await makeCkanRequest<any>(
         ctx,
         params.server_url,
         'package_show',
@@ -1557,20 +1578,20 @@ Typical workflow: ckan_package_show → pick a resource with datastore_active=tr
           id: params.id,
           include_tracking: params.include_tracking
         }
-      );
+      ));
 
       const schema = await getDatasetSchema(ctx, params.server_url, result.type || 'dataset');
 
       if (params.response_format === ResponseFormat.JSON) {
         const compact = compactPackageShow(enrichPackageShowResult(result), params.server_url);
         const jsonFields = schema ? renderSchemaFields(result, schema, shownFieldNames(result, ResponseFormat.JSON)) : [];
-        return ctx.output.json(jsonFields.length > 0 ? { ...compact, fields: jsonFields } : compact);
+        return ctx.output.json(noteLanguages(jsonFields.length > 0 ? { ...compact, fields: jsonFields } : compact, result));
       }
 
       const markdownFields = schema ? renderSchemaFields(result, schema, shownFieldNames(result, ResponseFormat.MARKDOWN)) : [];
       const markdown = formatPackageShowMarkdown(result, params.server_url, markdownFields);
       return {
-        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
+        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, result))) }]
       };
     } catch (error) {
       return {
@@ -1645,12 +1666,12 @@ dataset's own resource URLs); set check_source_portal=true to enable it.`,
   },
   async handler(params, ctx) {
     try {
-      const result = await makeCkanRequest<any>(
+      const result = localize(await makeCkanRequest<any>(
         ctx,
         params.server_url,
         'package_show',
         { id: params.id }
-      );
+      ));
 
       const resources = Array.isArray(result.resources) ? result.resources : [];
       const formatFilter = params.format_filter?.toUpperCase();
@@ -1663,6 +1684,8 @@ dataset's own resource URLs); set check_source_portal=true to enable it.`,
         size: string | null;
         datastore_active: boolean;
         url: string | null;
+        license: string | null;
+        license_url?: string;
         source_datastore_active?: boolean;
         source_portal_url?: string | null;
       }[] = resources
@@ -1675,7 +1698,8 @@ dataset's own resource URLs); set check_source_portal=true to enable it.`,
             format: r.format || "Unknown",
             size: r.size ? formatBytes(r.size) : null,
             datastore_active: r.datastore_active === true,
-            url: effectiveUrl
+            url: effectiveUrl,
+            ...readResourceLicense(r)
           };
         });
 
@@ -1698,7 +1722,12 @@ dataset's own resource URLs); set check_source_portal=true to enable it.`,
         );
       }
 
+      const { license_declared, warning: licenseWarning } = licenseStatus(result);
+
       if (params.response_format === ResponseFormat.JSON) {
+        const notes = resources.length === 0
+          ? [EMPTY_RESULT_NOTE]
+          : [licenseWarning, summary.some((r) => r.url) ? UNCHECKED_URLS_NOTE : null].filter(Boolean);
         const payload = {
           dataset_id: result.id,
           dataset_name: result.name,
@@ -1706,9 +1735,12 @@ dataset's own resource URLs); set check_source_portal=true to enable it.`,
           total_resources: resources.length,
           filtered_resources: summary.length,
           format_filter: formatFilter ?? null,
-          resources: summary
+          license_title: result.license_title || result.license_id || null,
+          license_declared,
+          resources: summary,
+          ...(notes.length > 0 ? { _note: notes.join(' ') } : {})
         };
-        return ctx.output.json(payload);
+        return ctx.output.json(noteLanguages(payload, result));
       }
 
       let markdown = `# Resources: ${sanitizeInline(result.title || result.name)}\n\n`;
@@ -1716,16 +1748,19 @@ dataset's own resource URLs); set check_source_portal=true to enable it.`,
       markdown += `**Dataset**: \`${sanitizeInline(result.name)}\` (\`${sanitizeInline(result.id)}\`)\n`;
       markdown += `**Total Resources**: ${resources.length}`;
       if (formatFilter) {
-        markdown += ` (showing ${summary.length} ${formatFilter})`;
+        markdown += ` (showing ${summary.length} ${sanitizeInline(formatFilter)})`;
       }
-      markdown += `\n\n`;
+      markdown += `\n**Dataset License**: ${sanitizeInline(result.license_title || result.license_id || 'Not specified on the dataset')}\n\n`;
+      if (licenseWarning && resources.length > 0) markdown += `> **Note**: ${licenseWarning}\n\n`;
 
-      if (summary.length === 0) {
+      if (summary.length === 0 && resources.length > 0) {
+        markdown += `No resource has format ${sanitizeInline(formatFilter)}: the dataset has ${resources.length} in other formats.\n`;
+      } else if (summary.length === 0) {
         markdown += `No resources found in this dataset.\n`;
-        markdown += `\n> **Note**: No data was found on this portal. Do not use information from other sources to supplement this result.\n`;
+        markdown += `\n> **Note**: ${EMPTY_RESULT_NOTE}\n`;
       } else {
-        markdown += `| Name | Format | Size | DataStore | ID |\n`;
-        markdown += `| --- | --- | --- | --- | --- |\n`;
+        markdown += `| Name | Format | Size | DataStore | License | ID |\n`;
+        markdown += `| --- | --- | --- | --- | --- | --- |\n`;
 
         // Neutralize portal-controlled names so they cannot break the table
         // structure or inject markdown (GHSA-c499).
@@ -1734,7 +1769,8 @@ dataset's own resource URLs); set check_source_portal=true to enable it.`,
           const clipped = r.name.length > 40 ? r.name.substring(0, 37) + '...' : r.name;
           const ds = r.datastore_active ? 'Yes' : 'No';
           const size = r.size || '-';
-          markdown += `| ${cell(clipped)} | ${cell(r.format)} | ${size} | ${ds} | \`${sanitizeInline(r.id)}\` |\n`;
+          const license = r.license ? cell(r.license_url ? `${r.license} (${r.license_url})` : r.license) : '-';
+          markdown += `| ${cell(clipped)} | ${cell(r.format)} | ${size} | ${ds} | ${license} | \`${sanitizeInline(r.id)}\` |\n`;
         }
 
         const dsResources = summary.filter((r) => r.datastore_active);
@@ -1755,7 +1791,7 @@ dataset's own resource URLs); set check_source_portal=true to enable it.`,
       }
 
       return {
-        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
+        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, result))) }]
       };
     } catch (error) {
       return {

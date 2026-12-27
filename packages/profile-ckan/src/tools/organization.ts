@@ -2,14 +2,15 @@
  * CKAN Organization tools
  *
  * Ported from ondata/ckan-mcp-server src/tools/organization.ts at 09e8cdc (MIT, see NOTICE.md), with
- * the name-only list kept on its line of ondata 55e6f57 (#616, D18).
+ * the name-only list kept on its line of ondata 55e6f57 (#616, D18), and the empty-result note and one text per language of d7c90d6 and d3c4a26 (#654, #657, D31).
  */
 
 import { z } from "zod";
 import { formatDate, formatError, sanitizeInline } from "@ondata-extended/core";
 import { ResponseFormat, ResponseFormatSchema, defineTool, type CkanOrganization } from "../types.js";
 import { makeCkanRequest, formatCkanError, CkanApiError } from "../utils/http.js";
-import { addDemoFooter, wrapUntrusted } from "../utils/formatting.js";
+import { localize, noteLanguages } from "../utils/multilingual.js";
+import { addDemoFooter, wrapUntrusted, EMPTY_RESULT_NOTE } from "../utils/formatting.js";
 import { getOrganizationViewUrl } from "../utils/url-generator.js";
 import { stripAccents } from "../utils/search.js";
 
@@ -172,7 +173,7 @@ Typical workflow: ckan_organization_list → ckan_organization_show (inspect one
       // Normal case: list organizations
       let result: any;
       try {
-        result = await makeCkanRequest<any>(
+        result = localize(await makeCkanRequest<any>(
           ctx,
           params.server_url,
           'organization_list',
@@ -182,10 +183,10 @@ Typical workflow: ckan_organization_list → ckan_organization_show (inspect one
             limit: params.limit,
             offset: params.offset
           }
-        );
+        ));
       } catch (error) {
         if (error instanceof CkanApiError && error.status === 500) {
-          const searchResult = await makeCkanRequest<any>(
+          const searchResult = localize(await makeCkanRequest<any>(
             ctx,
             params.server_url,
             'package_search',
@@ -194,7 +195,7 @@ Typical workflow: ckan_organization_list → ckan_organization_show (inspect one
               'facet.field': JSON.stringify(['organization']),
               'facet.limit': -1
             }
-          );
+          ));
 
           const items = searchResult.search_facets?.organization?.items || [];
           const sortValue = params.sort?.toLowerCase() ?? 'name asc';
@@ -218,7 +219,7 @@ Typical workflow: ckan_organization_list → ckan_organization_show (inspect one
 
           if (params.response_format === ResponseFormat.JSON) {
             const output = { count: items.length, organizations };
-            return ctx.output.json(output);
+            return ctx.output.json(noteLanguages(output, searchResult));
           }
 
           let markdown = `# CKAN Organizations\n\n`;
@@ -233,7 +234,7 @@ Typical workflow: ckan_organization_list → ckan_organization_show (inspect one
           }
 
           return {
-            content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
+            content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, searchResult))) }]
           };
         }
         throw error;
@@ -241,7 +242,7 @@ Typical workflow: ckan_organization_list → ckan_organization_show (inspect one
 
       if (params.response_format === ResponseFormat.JSON) {
         const compact = compactOrganizationList(result);
-        return ctx.output.json(compact);
+        return ctx.output.json(noteLanguages(compact, result));
       }
 
       let markdown = `# CKAN Organizations\n\n`;
@@ -265,7 +266,7 @@ Typical workflow: ckan_organization_list → ckan_organization_show (inspect one
       }
 
       return {
-        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
+        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, result))) }]
       };
     } catch (error) {
       return {
@@ -311,7 +312,7 @@ Typical workflow: ckan_organization_show → ckan_package_show (inspect a datase
   },
   async handler(params, ctx) {
     try {
-      const result = await makeCkanRequest<any>(
+      const result = localize(await makeCkanRequest<any>(
         ctx,
         params.server_url,
         'organization_show',
@@ -320,16 +321,16 @@ Typical workflow: ckan_organization_show → ckan_package_show (inspect a datase
           include_datasets: params.include_datasets,
           include_users: params.include_users
         }
-      );
+      ));
 
       if (params.response_format === ResponseFormat.JSON) {
         const compact = compactOrganizationShow(result, params.server_url);
-        return ctx.output.json(compact);
+        return ctx.output.json(noteLanguages(compact, result));
       }
 
       const markdown = formatOrganizationShowMarkdown(result, params.server_url);
       return {
-        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
+        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, result))) }]
       };
     } catch (error) {
       return {
@@ -385,7 +386,7 @@ Typical workflow: ckan_organization_search → ckan_organization_show (get detai
       const query = `organization:*${stripAccents(params.pattern.toLowerCase())}*`;
 
       // Search using package_search with faceting
-      const result = await makeCkanRequest<any>(
+      const result = localize(await makeCkanRequest<any>(
         ctx,
         params.server_url,
         'package_search',
@@ -395,7 +396,7 @@ Typical workflow: ckan_organization_search → ckan_organization_show (get detai
           'facet.field': JSON.stringify(['organization']),
           'facet.limit': 500
         }
-      );
+      ));
 
       // Extract organization facets
       const orgFacets = result.search_facets?.organization?.items || [];
@@ -410,10 +411,11 @@ Typical workflow: ckan_organization_search → ckan_organization_show (get detai
             display_name: item.display_name,
             dataset_count: item.count,
             view_url: getOrganizationViewUrl(params.server_url, { name: item.name })
-          }))
+          })),
+          ...(orgFacets.length === 0 ? { _note: EMPTY_RESULT_NOTE } : {})
         };
 
-        return ctx.output.json(jsonResult);
+        return ctx.output.json(noteLanguages(jsonResult, result));
       }
 
       // Markdown format
@@ -425,7 +427,7 @@ Typical workflow: ckan_organization_search → ckan_organization_show (get detai
 
       if (orgFacets.length === 0) {
         markdown += `No organizations found matching pattern "${params.pattern}".\n`;
-        markdown += `\n> **Note**: No data was found on this portal. Do not use information from other sources to supplement this result.\n`;
+        markdown += `\n> **Note**: ${EMPTY_RESULT_NOTE}\n`;
       } else {
         markdown += `## Matching Organizations\n\n`;
         markdown += `| Organization | Datasets | Link |\n`;
@@ -438,7 +440,7 @@ Typical workflow: ckan_organization_search → ckan_organization_show (get detai
       }
 
       return {
-        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
+        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, result))) }]
       };
     } catch (error) {
       return {

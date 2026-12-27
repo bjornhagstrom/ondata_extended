@@ -14,6 +14,16 @@ export const SHRINKABLE_KEYS = [
   'organizations', 'groups', 'portals', 'tags', 'facets', 'fields'
 ];
 
+/**
+ * Notes written by this server about its own output: a `> **Note**` line in Markdown,
+ * `_note` in JSON. The payload says what is missing, because the client owns the prompt.
+ * ondata d7c90d6 (#654).
+ */
+export const EMPTY_RESULT_NOTE =
+  "No data was found on this portal. Do not use information from other sources to supplement this result.";
+export const UNCHECKED_URLS_NOTE =
+  "Resource URLs were not checked by this call. A 403 or 404 may come from the portal's download policy: it does not prove that the data is gone.";
+
 /** ondata's notice for its shared demo instance (src/utils/formatting.ts:221 at 09e8cdc). */
 export const ONDATA_DEMO_NOTICE = "Demo instance (100k requests/day shared quota). For unlimited access: https://github.com/ondata/ckan-mcp-server#installation";
 

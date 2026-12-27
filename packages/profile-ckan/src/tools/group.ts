@@ -1,14 +1,16 @@
 /**
  * CKAN Group tools
  *
- * Ported from ondata/ckan-mcp-server src/tools/group.ts at 09e8cdc (MIT, see NOTICE.md).
+ * Ported from ondata/ckan-mcp-server src/tools/group.ts at 09e8cdc (MIT, see NOTICE.md),
+ * with the empty-result note and one text per language of ondata d7c90d6 and d3c4a26 (#654, #657, D31).
  */
 
 import { z } from "zod";
 import { formatDate, formatError, sanitizeInline } from "@ondata-extended/core";
 import { ResponseFormat, ResponseFormatSchema, defineTool } from "../types.js";
 import { makeCkanRequest, formatCkanError } from "../utils/http.js";
-import { addDemoFooter, wrapUntrusted } from "../utils/formatting.js";
+import { localize, noteLanguages } from "../utils/multilingual.js";
+import { addDemoFooter, wrapUntrusted, EMPTY_RESULT_NOTE } from "../utils/formatting.js";
 
 type GroupFacetItem = {
   name: string;
@@ -193,7 +195,7 @@ Typical workflow: ckan_group_list → ckan_group_show (inspect one) → ckan_pac
         };
       }
 
-      const result = await makeCkanRequest<any>(
+      const result = localize(await makeCkanRequest<any>(
         ctx,
         params.server_url,
         'group_list',
@@ -203,11 +205,11 @@ Typical workflow: ckan_group_list → ckan_group_show (inspect one) → ckan_pac
           limit: params.limit,
           offset: params.offset
         }
-      );
+      ));
 
       if (params.response_format === ResponseFormat.JSON) {
         const compact = compactGroupList(result);
-        return ctx.output.json(compact);
+        return ctx.output.json(noteLanguages(compact, result));
       }
 
       let markdown = `# CKAN Groups\n\n`;
@@ -231,7 +233,7 @@ Typical workflow: ckan_group_list → ckan_group_show (inspect one) → ckan_pac
       }
 
       return {
-        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
+        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, result))) }]
       };
     } catch (error) {
       return {
@@ -272,7 +274,7 @@ Typical workflow: ckan_group_show → ckan_package_show (inspect a dataset) → 
   },
   async handler(params, ctx) {
     try {
-      const result = await makeCkanRequest<any>(
+      const result = localize(await makeCkanRequest<any>(
         ctx,
         params.server_url,
         'group_show',
@@ -280,16 +282,16 @@ Typical workflow: ckan_group_show → ckan_package_show (inspect a dataset) → 
           id: params.id,
           include_datasets: params.include_datasets
         }
-      );
+      ));
 
       if (params.response_format === ResponseFormat.JSON) {
         const compact = compactGroupShow(result);
-        return ctx.output.json(compact);
+        return ctx.output.json(noteLanguages(compact, result));
       }
 
       const markdown = formatGroupShowMarkdown(result, params.server_url);
       return {
-        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
+        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, result))) }]
       };
     } catch (error) {
       return {
@@ -333,7 +335,7 @@ Typical workflow: ckan_group_search → ckan_group_show (get details) → ckan_p
     try {
       const query = `groups:*${params.pattern}*`;
 
-      const result = await makeCkanRequest<any>(
+      const result = localize(await makeCkanRequest<any>(
         ctx,
         params.server_url,
         'package_search',
@@ -343,7 +345,7 @@ Typical workflow: ckan_group_search → ckan_group_show (get details) → ckan_p
           'facet.field': JSON.stringify(['groups']),
           'facet.limit': 500
         }
-      );
+      ));
 
       const groupFacets = normalizeGroupFacets(result);
       const totalDatasets = result.count || 0;
@@ -356,10 +358,11 @@ Typical workflow: ckan_group_search → ckan_group_show (get details) → ckan_p
             name: group.name,
             display_name: group.display_name,
             dataset_count: group.count
-          }))
+          })),
+          ...(groupFacets.length === 0 ? { _note: EMPTY_RESULT_NOTE } : {})
         };
 
-        return ctx.output.json(jsonResult);
+        return ctx.output.json(noteLanguages(jsonResult, result));
       }
 
       let markdown = `# CKAN Group Search Results\n\n`;
@@ -370,7 +373,7 @@ Typical workflow: ckan_group_search → ckan_group_show (get details) → ckan_p
 
       if (groupFacets.length === 0) {
         markdown += `No groups found matching pattern "${params.pattern}".\n`;
-        markdown += `\n> **Note**: No data was found on this portal. Do not use information from other sources to supplement this result.\n`;
+        markdown += `\n> **Note**: ${EMPTY_RESULT_NOTE}\n`;
       } else {
         markdown += `## Matching Groups\n\n`;
         markdown += `| Group | Datasets |\n`;
@@ -382,7 +385,7 @@ Typical workflow: ckan_group_search → ckan_group_show (get details) → ckan_p
       }
 
       return {
-        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, markdown)) }]
+        content: [{ type: "text", text: ctx.output.truncateText(addDemoFooter(ctx, noteLanguages(markdown, result))) }]
       };
     } catch (error) {
       return {

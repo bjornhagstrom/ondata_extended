@@ -3,7 +3,7 @@
  *
  * Ported from ondata/ckan-mcp-server src/tools/datastore.ts at 09e8cdc (MIT, see NOTICE.md),
  * with the object `q` of ondata bbb4a26 (#603, D17) and the column-quoting line of the `sql` argument of
- * 4ed87ef (#608, D19).
+ * 4ed87ef (#608, D19), and the notes on empty results of d7c90d6 and 6856a74 (#654, #655, D31).
  */
 
 import { z } from "zod";
@@ -11,7 +11,7 @@ import type { EngineContext } from "@ondata-extended/profile-contract";
 import { formatError, sanitizeInline } from "@ondata-extended/core";
 import { ResponseFormat, ResponseFormatSchema, defineTool, type CkanField } from "../types.js";
 import { makeCkanRequest, formatCkanError, CkanApiError } from "../utils/http.js";
-import { addDemoFooter } from "../utils/formatting.js";
+import { addDemoFooter, EMPTY_RESULT_NOTE } from "../utils/formatting.js";
 
 const MAX_TABLE_COLUMNS = 8;
 
@@ -79,9 +79,11 @@ export function formatDatastoreSearchMarkdown(
       markdown += `\n... and ${result.records.length - 50} more records\n`;
     }
     markdown += '\n';
+  } else if (result.total) {
+    markdown += `No rows returned by this call: ${result.total} match.\n\n`;
   } else {
     markdown += 'No records found.\n';
-    markdown += '\n> **Note**: No data was found on this portal. Do not use information from other sources to supplement this result.\n';
+    markdown += `\n> **Note**: ${EMPTY_RESULT_NOTE}\n`;
   }
 
   if (result.total && result.total > offset + (result.records?.length || 0)) {
@@ -91,6 +93,9 @@ export function formatDatastoreSearchMarkdown(
 
   return markdown;
 }
+
+/** SQL results have no total: with `LIMIT 0` (column discovery) or an OFFSET, no rows does not mean no data. */
+const sqlMayHideRows = (sql: string) => /\blimit\s+0\b|\boffset\s+[1-9]/i.test(sql);
 
 export function formatDatastoreSqlMarkdown(
   result: { fields?: { id: string; type: string }[]; records?: Record<string, unknown>[] },
@@ -133,7 +138,9 @@ export function formatDatastoreSqlMarkdown(
     markdown += '\n';
   } else {
     markdown += 'No records returned by the SQL query.\n';
-    markdown += '\n> **Note**: No data was found on this portal. Do not use information from other sources to supplement this result.\n';
+    markdown += sqlMayHideRows(sql)
+      ? '\nThe query has `LIMIT 0` or an `OFFSET`: no rows here does not mean that the table is empty.\n'
+      : `\n> **Note**: ${EMPTY_RESULT_NOTE}\n`;
   }
 
   return markdown;
@@ -255,7 +262,12 @@ Typical workflow: ckan_package_search → ckan_package_show (find resource_id wi
       );
 
       if (params.response_format === ResponseFormat.JSON) {
-        const compact = compactDatastoreResult(result);
+        // `limit: 0` or an offset past the end return no rows of a table that has some.
+        const emptyTable = !result.records?.length && !result.total;
+        const compact = {
+          ...compactDatastoreResult(result),
+          ...(emptyTable ? { _note: EMPTY_RESULT_NOTE } : {})
+        };
         return {
           content: [{ type: "text", text: ctx.output.truncateJson(compact) }]
         };
@@ -319,7 +331,7 @@ Security note: SQL queries are forwarded directly to the CKAN DataStore API. The
 
       if (params.response_format === ResponseFormat.JSON) {
         const compact = compactDatastoreResult(result);
-        return ctx.output.json(compact);
+        return ctx.output.json(result.records?.length || sqlMayHideRows(sql) ? compact : { ...compact, _note: EMPTY_RESULT_NOTE });
       }
 
       const markdown = formatDatastoreSqlMarkdown(result, params.server_url, sql);
