@@ -137,14 +137,6 @@ export const groupList = defineTool({
 
 Groups are thematic collections of datasets.
 
-Args:
-  - server_url (string): Base URL of CKAN server
-  - all_fields (boolean): Return full objects vs just names (default: false)
-  - sort (string): Sort field (default: "name asc")
-  - limit (number): Maximum results (default: 100). Use 0 to get only the count via faceting
-  - offset (number): Pagination offset (default: 0)
-  - response_format ('markdown' | 'json'): Output format
-
 Returns:
   List of groups with metadata. When limit=0, returns only the count of groups with datasets.
 
@@ -162,7 +154,7 @@ Typical workflow: ckan_group_list → ckan_group_show (inspect one) → ckan_pac
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
-    openWorldHint: false
+    openWorldHint: true
   },
   async handler(params, ctx) {
     try {
@@ -249,12 +241,6 @@ export const groupShow = defineTool({
   title: "Show CKAN Group Details",
   description: `Get details of a specific group.
 
-Args:
-  - server_url (string): Base URL of CKAN server
-  - id (string): Group ID or name
-  - include_datasets (boolean): Include list of datasets (default: true)
-  - response_format ('markdown' | 'json'): Output format
-
 Returns:
   Group details with optional datasets
 
@@ -270,7 +256,7 @@ Typical workflow: ckan_group_show → ckan_package_show (inspect a dataset) → 
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
-    openWorldHint: false
+    openWorldHint: true
   },
   async handler(params, ctx) {
     try {
@@ -309,11 +295,6 @@ export const groupSearch = defineTool({
 
 This tool provides a simpler interface than package_search for finding groups.
 Wildcards are automatically added around the search pattern.
-
-Args:
-  - server_url (string): Base URL of CKAN server
-  - pattern (string): Search pattern (e.g., "energia", "salute")
-  - response_format ('markdown' | 'json'): Output format
 
 Returns:
   List of matching groups with dataset counts

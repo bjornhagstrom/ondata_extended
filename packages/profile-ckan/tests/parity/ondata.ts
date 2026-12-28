@@ -1,12 +1,12 @@
 /**
- * ondata/ckan-mcp-server at 09e8cdc, loaded in-process from a local clone, as the reference for
+ * ondata/ckan-mcp-server at the baseline (`ONDATA_COMMIT`), loaded in-process from a local clone, as the reference for
  * the black-box parity check (docs/test-parity.md, principle 3).
  *
  * Its HTTP layer takes the axios path on Node and the fetch path elsewhere, deciding per call
- * from `process.versions.node` (src/utils/http.ts:933-935). `withOndataFetchPath` hides that
+ * from `process.versions.node` (src/utils/http.ts:545-547 at 2adfb40). `withOndataFetchPath` hides that
  * value for the duration of a call, so ondata uses its fetch path, the one its hosted Worker
  * runs, and both servers can be fed from the same recorded `fetch` answers. Side effect: ondata's
- * stderr audit log (http.ts:893) is off during the call; it writes nothing to tool output.
+ * stderr audit log (http.ts:501) is off during the call; it writes nothing to tool output.
  */
 
 import { execFileSync } from "node:child_process";
@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 export const ONDATA_REPO = process.env.ONDATA_REPO ?? resolve(import.meta.dirname, "../../../../../ondata-ckan-mcp-server/repo");
-export const ONDATA_COMMIT = "09e8cdc28ea5e36b5bf496deddb9f25e7dbba591";
+export const ONDATA_COMMIT = "2adfb4072a6e3ee628166e9d7137f8468ccec9b9";
 
 /** True when the clone is present. Throws when it is present but on another commit: never a silent wrong reference. */
 export function ondataAvailable(): boolean {
@@ -111,7 +111,7 @@ export async function ondataClient(): Promise<McpCaller & { setDnsResolver(fn: u
   return {
     setDnsResolver: (fn) => http.__setDnsResolverForTests(fn),
     // Module state that would make a case depend on the cases before it: the remembered
-    // "this portal has no scheming schema" (src/utils/scheming.ts:147-152).
+    // "this portal has no scheming schema" (src/utils/scheming.ts:147).
     resetState: () => scheming.__resetSchemaCacheForTests(),
     callTool: (name, args) => withOndataFetchPath(() => caller.callTool(name, args)),
     readResource: (uri) => withOndataFetchPath(() => caller.readResource(uri)),

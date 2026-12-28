@@ -855,129 +855,46 @@ export function compactPackageShow(result: CkanPackage, serverUrl?: string): obj
 export const packageSearch = defineTool({
   name: "ckan_package_search",
   title: "Search CKAN Datasets",
-  description: `Search for datasets (packages) on a CKAN server using Solr query syntax.
-
-Supports full Solr search capabilities including filters, facets, and sorting.
-Use this to discover datasets matching specific criteria.
-
-Note on parser behavior:
-Some CKAN portals use a restrictive default query parser that can break long OR queries.
-For those portals, this tool may force the query into 'text:(...)' based on per-portal config.
-You can override with 'query_parser' to force or disable this behavior per request.
-
-Important - Date field semantics:
-  - issued: publisher's content publish date when available (best proxy for "created/published")
-  - modified: publisher's content update date when available
-  - metadata_created: CKAN record creation timestamp (publish time on source portals,
-    harvest time on aggregators; fallback for "created" if issued missing)
-  - metadata_modified: CKAN record update timestamp (publish time on source portals,
-    harvest time on aggregators; use for "updated/modified in last X")
-
-Natural language mapping (important for tool callers):
-  - "created"/"published" -> prefer issued; fallback to metadata_created
-  - "updated"/"modified" -> prefer modified; fallback to metadata_modified
-  - For "recent in last X", consider using content_recent (issued with metadata_created fallback)
-
-Content-recent helper:
-  - content_recent: if true, rewrites the query to use issued with a fallback to
-    metadata_created when issued is missing.
-  - content_recent_days: window for content_recent (default 30 days).
-
-Args:
-  - server_url (string): Base URL of CKAN server (e.g., "https://dati.gov.it/opendata")
-  - q (string): Search query using Solr syntax (default: "*:*" for all)
-  - fq (string): Filter query (e.g., "organization:comune-palermo")
-    IMPORTANT — Solr fq syntax rules:
-    1. OR inside a single field: use field:(val1 OR val2), NOT field:val1 OR field:val2.
-       Wrong: fq=type:"A" OR type:"B"  → silently ignored, returns entire catalog.
-       Right:  fq=type:("A" OR "B")
-    2. CKAN extras fields are indexed as extras_fieldname, not fieldname.
-       e.g. to filter on extra field "hvd_category" use fq=extras_hvd_category:"<value>"
-  - rows (number): Number of results to return (default: 10, max: 1000)
-  - start (number): Offset for pagination (default: 0)
-  - page (number): Page number (1-based); alias for start. Overrides start if provided.
-  - page_size (number): Results per page when using page (default: 10, max: 1000)
-  - sort (string): Sort field and direction (e.g., "metadata_modified desc")
-  - facet_field (array): Fields to facet on (e.g., ["organization", "tags"])
-  - facet_limit (number): Max facet values per field (default: 50)
-  - include_drafts (boolean): Include draft datasets (default: false)
-  - query_parser ('default' | 'text'): Override search parser behavior
-  - response_format ('markdown' | 'json'): Output format
-
-Returns:
-  Search results with:
-  - count: Number of results found
-  - results: Array of dataset objects
-  - facets: Facet counts (if facet_field specified)
-  - search_facets: Detailed facet information
-
-Query Syntax (parameter q):
-  Boolean operators:
-    - AND / &&: "water AND climate"
-    - OR / ||: "health OR sanità"
-    - NOT / !: "data NOT personal"
-    - +required -excluded: "+title:water -title:sea"
-    - Grouping: "(title:water OR title:climate) AND tags:environment"
-
-  Wildcards:
-    - *: "title:environment*" (matches environmental, environments, etc.)
-    - Note: Left truncation (*water) not supported
-
-  Fuzzy search (edit distance):
-    - ~: "title:rest~" or "title:rest~1" (finds "test", "best", "rest")
-
-  Proximity search (words within N positions):
-    - "phrase"~N: "title:\"climate change\"~5"
-
-  Range queries:
-    - Inclusive [a TO b]: "num_resources:[5 TO 10]"
-    - Exclusive {a TO b}: "num_resources:{0 TO 100}"
-    - One side open: "metadata_modified:[2024-01-01T00:00:00Z TO *]"
-
-  Date math:
-    - NOW-1YEAR, NOW-6MONTHS, NOW-7DAYS, NOW-1HOUR
-    - NOW/DAY, NOW/MONTH (round down)
-    - Combined: "metadata_modified:[NOW-2MONTHS TO NOW]"
-    - Example: "metadata_created:[NOW-1YEAR TO *]"
-    - IMPORTANT: NOW syntax works on metadata_modified and metadata_created fields
-    - For 'modified' and 'issued' fields, NOW syntax is auto-converted to ISO dates
-    - Manual ISO dates always work: "modified:[2026-01-15T00:00:00Z TO *]"
-
-  Field existence:
-    - Exists: "field:*" or "field:[* TO *]"
-    - Not exists: "NOT field:*" or "-field:*"
-
-  Boosting (relevance scoring):
-    - Boost term: "title:water^2 OR notes:water" (title matches score higher)
-    - Constant score: "title:water^=1.5"
-
-Examples:
-  - Search all: { q: "*:*" }
-  - By tag: { q: "tags:sanità" }
-  - Boolean: { q: "(title:water OR title:climate) AND NOT title:sea" }
-  - Wildcard: { q: "title:environment*" }
-  - Fuzzy: { q: "title:health~2" }
-  - Proximity: { q: "notes:\"open data\"~3" }
-  - Date range: { q: "metadata_modified:[2024-01-01T00:00:00Z TO 2024-12-31T23:59:59Z]" }
-  - Date math: { q: "metadata_modified:[NOW-6MONTHS TO *]" }
-  - Date math (auto-converted): { q: "modified:[NOW-30DAYS TO NOW]" }
-  - Published in 2025 (content date): { fq: "issued:[2025-01-01T00:00:00Z TO 2025-12-31T23:59:59Z]" }
-  - First appeared on portal in 2025: { fq: "metadata_created:[2025-01-01T00:00:00Z TO 2025-12-31T23:59:59Z]" }
-  - Recent content (issued w/ fallback): { q: "*:*", content_recent: true, content_recent_days: 180 }
-  - Field exists: { q: "organization:* AND num_resources:[1 TO *]" }
-  - Boosting: { q: "title:climate^2 OR notes:climate" }
-  - Filter org: { fq: "organization:regione-siciliana" }
-  - Filter extras field (correct): { fq: "extras_hvd_category:\"http://data.europa.eu/bna/c_ac64a52d\"" }
-  - Filter extras OR (correct): { fq: "extras_hvd_category:(\"http://data.europa.eu/bna/c_ac64a52d\" OR \"http://data.europa.eu/bna/c_dd313021\")" }
-  - Get facets: { facet_field: ["organization"], rows: 0 }
+  description: `Search for datasets (packages) on a CKAN server using Solr query syntax, with filters, facets and sorting.
 
 Query language:
-  Before searching a portal, check its locale via ckan_status_show (field: "Portal Locale" / locale_default).
-  Translate query terms to the portal's language — searching in English on a non-English portal returns 0 results.
-  Examples: locale "it" → Italian terms; "uk_UA" → Ukrainian (Cyrillic); "fr_FR" → French.
-  Exception: multilingual portals (e.g. data.europa.eu, open.canada.ca) accept EN + native terms joined with OR.
+  Check the portal's locale first with ckan_status_show (locale_default) and search only in that
+  language: English terms on a non-English portal return 0 results. Exception: on multilingual
+  portals (e.g. data.europa.eu, open.canada.ca) join English and native terms with OR.
 
-Typical workflow: ckan_status_show (check locale) → ckan_package_search (query in portal's language) → ckan_package_show (get full metadata + resource IDs) → ckan_datastore_search (query tabular data)`,
+Which date field:
+  - "created"/"published": issued, the publisher's date; metadata_created if it is missing
+  - "updated"/"modified": modified, the publisher's date; metadata_modified if it is missing
+  - metadata_created and metadata_modified are the dates of the CKAN record: on aggregators, the
+    harvest. Use them for "first appeared / changed on this portal"
+  - "recent, last N days": content_recent: true with content_recent_days, which uses issued and
+    falls back to metadata_created
+
+Query syntax (q, and fq for filters):
+  - Boolean: (title:water OR title:climate) AND NOT title:sea
+  - Wildcard: title:environment* (not at the start of a word)
+  - Phrase: title:"climate change"
+  - Range: num_resources:[5 TO *], issued:[2025-01-01T00:00:00Z TO 2025-12-31T23:59:59Z]
+  - Relative dates: metadata_modified:[NOW-6MONTHS TO *]
+  - Field present: field:[* TO *]; missing: -field:[* TO *]
+  - Also fuzzy (title:rest~1), proximity ("open data"~3), boost (title:water^2 OR notes:water)
+  - OR inside one fq field: type:("A" OR "B"). Never type:"A" OR type:"B": the filter is silently
+    ignored and the entire catalog comes back
+  - CKAN extras are indexed as extras_<field>
+
+Examples:
+  - By tag: { q: "tags:sanità" }
+  - By organization and format: { q: "acqua", fq: "organization:regione-siciliana AND res_format:CSV" }
+  - Extras: { fq: "extras_hvd_category:("http://data.europa.eu/bna/c_ac64a52d" OR "http://data.europa.eu/bna/c_dd313021")" }
+  - Counts only: { facet_field: ["organization"], rows: 0 }
+
+More examples: https://github.com/ondata/ckan-mcp-server/blob/main/EXAMPLES.md
+
+Returns: count, results, and search_facets if facet_field is given.
+
+Some portals break long OR queries: there the tool wraps the query in text:(...); query_parser overrides it.
+
+Typical workflow: ckan_status_show (check locale) → ckan_package_search → ckan_package_show (metadata + resource IDs) → ckan_datastore_search (query tabular data)`,
   inputSchema: {
     server_url: z.string()
       .url("Must be a valid URL")
@@ -1283,24 +1200,13 @@ Use this instead of ckan_package_search when you want relevance-ranked results w
 explicit scoring across title, notes, tags, and organization fields.
 Use ckan_package_search instead when you need Solr filter syntax, facets, or pagination.
 
-Uses package_search for discovery and applies a local scoring model.
+Uses package_search for discovery and applies a local scoring model. Datasets that match every
+query term are fetched first; the rest fills in when they are fewer than limit.
 
-Args:
-  - server_url (string): Base URL of CKAN server (e.g., "https://dati.gov.it/opendata")
-  - query (string): Natural language or keyword query (e.g., "mobilità urbana", "air quality")
-  - limit (number): Number of datasets to return (default: 10)
-  - weights (object): Field weights for scoring — higher weight = more influence on rank
-    Default: title=4, tags=3, notes=2, organization=1, holder=4, publisher=2, coverage=4
-    coverage: bonus for datasets the portal returned with every query term required
-    (Solr mm=100%); these are fetched first, the rest fills in when they are fewer than limit
-    Note on holder vs organization: on federated catalogs (e.g. dati.gov.it), \`organization\`
-    is the harvesting catalog (e.g. Regione Puglia), while \`holder\` (DCAT-AP_IT dct:rightsHolder)
-    is the actual data owner (e.g. Comune di Lecce). Queries like "datasets from a specific Comune"
-    match \`holder\` correctly; matching only \`organization\` misses datasets harvested via
-    aggregators. \`publisher\` (dct:publisher) is scored separately at lower weight as it can
-    contain technical roles ("Redazione OD") rather than the institutional owner.
-  - query_parser ('default' | 'text'): Override search parser behavior
-  - response_format ('markdown' | 'json'): Output format
+Holder vs organization: on federated catalogs (e.g. dati.gov.it) \`organization\` is the harvesting
+catalog (e.g. Regione Puglia), \`holder\` the actual data owner (e.g. Comune di Lecce): for "datasets
+from a specific Comune" rely on \`holder\`. \`publisher\` weighs less because it can hold technical
+roles ("Redazione OD").
 
 Returns:
   Ranked datasets with relevance scores and per-field score breakdowns
@@ -1522,12 +1428,6 @@ Notes:
   - issued/modified are content dates when provided by the publisher.
   - JSON output adds metadata_harvested_at (same as metadata_modified).
 
-Args:
-  - server_url (string): Base URL of CKAN server
-  - id (string): Dataset ID or name (machine-readable slug)
-  - include_tracking (boolean): Include view/download statistics (default: false)
-  - response_format ('markdown' | 'json'): Output format
-
 On portals that use ckanext-scheming the schema's other root fields are added as "fields"
 ([{field, label, value}]), each with the label the schema gives it and the value as stored.
 Portals without scheming are unaffected.
@@ -1566,7 +1466,7 @@ Typical workflow: ckan_package_show → pick a resource with datastore_active=tr
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
-    openWorldHint: false
+    openWorldHint: true
   },
   async handler(params, ctx) {
     try {
@@ -1621,12 +1521,7 @@ export const listResources = defineTool({
 
 Returns a focused table of resources showing format, size, DataStore availability, and download URL.
 Use this to quickly assess what files a dataset contains before deciding how to access the data.
-
-Args:
-  - server_url (string): Base URL of CKAN server
-  - id (string): Dataset ID or name
-  - format_filter (string): Filter resources by format, case-insensitive (e.g., "CSV", "json", "XLSX")
-  - response_format ('markdown' | 'json'): Output format
+Use ckan_package_show instead when you need the full dataset metadata.
 
 Returns:
   Compact resource summary with name, ID, format, size, DataStore flag, and URL
@@ -1662,7 +1557,7 @@ dataset's own resource URLs); set check_source_portal=true to enable it.`,
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
-    openWorldHint: false
+    openWorldHint: true
   },
   async handler(params, ctx) {
     try {

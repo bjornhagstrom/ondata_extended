@@ -1,6 +1,6 @@
 /**
  * RECORDING (live network): runs only with CKAN_PARITY_RECORD=1. Calls ondata/ckan-mcp-server
- * (09e8cdc, fetch path) against the real portals once per case, saving every upstream exchange
+ * (at `ONDATA_COMMIT`, fetch path) against the real portals once per case, saving every upstream exchange
  * and ondata's own output, the reference our profile must match. Sequential and slow on
  * purpose; a pause between cases keeps the load on each portal small.
  *
@@ -29,7 +29,7 @@ describe.runIf(RECORD && ondataAvailable())("record parity cases from live porta
       for (const c of cases) {
         const log: RecordedExchange[] = [];
         // Fresh modules per case: ondata keeps per-portal state at module level (e.g. the Solr
-        // parser probe in src/tools/package.ts:21, not exported), which would make a case's
+        // parser probe in src/tools/package.ts:23, not exported), which would make a case's
         // requests depend on the cases before it.
         vi.resetModules();
         const ondata = await ondataClient();
@@ -46,7 +46,10 @@ describe.runIf(RECORD && ondataAvailable())("record parity cases from live porta
         } finally {
           globalThis.fetch = realFetch;
         }
-        // gzip: the portal registry alone is 28 MB as JSON.
+        // A portal's rate limit would make the case test the 429 hint instead of its own path.
+        const limited = log.filter((e) => e.status === 429).map((e) => e.key);
+        if (limited.length) throw new Error(`${c.id}: rate-limited (429) on ${limited.join(", ")}; record it again later with CKAN_PARITY_ONLY`);
+        // gzip: the portal registry alone was 28 MB as JSON.
         writeFileSync(join(RECORDED_DIR, `${c.id}.json.gz`), gzipSync(JSON.stringify({ case: c, ondata: ONDATA_COMMIT, recordedAt, output, exchanges: log })));
         console.log(`${c.id}: ${log.length} request(s), ${output.isError ? "error" : "ok"}, ${output.text.length} chars`);
         await new Promise((r) => setTimeout(r, 1500));

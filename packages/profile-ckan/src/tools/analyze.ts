@@ -114,12 +114,6 @@ field schema (name, type, and label/notes when available) plus total record coun
 
 Use this before ckan_datastore_search to understand what fields are available and what data to expect.
 
-Args:
-  - server_url (string): Base URL of CKAN server
-  - q (string): Solr search query (e.g. "incidenti", "title:ambiente")
-  - rows (number): Max datasets to analyze (default 5, max 20)
-  - response_format ('markdown' | 'json'): Output format
-
 Returns:
   For each dataset: title, ID, organization, and per DataStore resource: field schema with
   label/notes (when available from DataStore Dictionary) and record count.
@@ -241,11 +235,6 @@ export const catalogStats = defineTool({
 
 Single CKAN call (package_search with rows=0 and facets). No query needed.
 
-Args:
-  - server_url (string): Base URL of the CKAN server
-  - facet_limit (number): Max entries per facet section (default 20)
-  - response_format ('markdown' | 'json'): Output format
-
 Returns:
   Total dataset count, categories ranked by count, file formats ranked by count, organizations ranked by count.
 
@@ -260,7 +249,7 @@ Typical workflow: ckan_catalog_stats (understand the portal) → ckan_package_se
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
-    openWorldHint: false
+    openWorldHint: true
   },
   async handler(params, ctx) {
     try {

@@ -20,7 +20,7 @@ still open. The test rule, the ondata baseline, the ported tests and the deviati
 - `npm run check` green: typecheck, boundaries, Workers bundle check, tests. Seconds to minutes; run on every change.
 - The test rule in `docs/test-parity.md` met: no weakened expectation without a deviation entry, baseline not
   undercut.
-- For a CKAN-profile change, also the black-box parity check against ondata at `09e8cdc` (`docs/test-parity.md`).
+- For a CKAN-profile change, also the black-box parity check against ondata at `2adfb40` (`docs/test-parity.md`; `09e8cdc` until 2026-12-28).
 - A change is reviewed before it is merged, and the review's findings are handled.
 
 ## Hard rules
@@ -34,7 +34,7 @@ compatibility); the test rule in `docs/test-parity.md`; MIT and attribution to t
 ## Identifying what was tested
 
 Branch + commit + base (`git rev-parse`) in every review and test report; for the CKAN parity check, also ondata
-commit `09e8cdc`. The vocabulary host shows its version in `/health` and on its landing page; **open** for the
+commit `2adfb40` (`ONDATA_COMMIT`). The vocabulary host shows its version in `/health` and on its landing page; **open** for the
 hosts that lack it, such as host-parliament (`docs/parliament-port.md`).
 
 ## Environment and live checks

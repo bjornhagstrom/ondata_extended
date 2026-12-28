@@ -11,7 +11,7 @@ A modular MCP server platform in TypeScript: a backend-agnostic **core** with pl
   What its answers leave out or change from each source: `docs/vocabulary-data.md`.
 - `packages/host-vocab`: the vocabulary deployment (stdio binary `vocab-mcp-server`, Node HTTP, Cloudflare Worker);
   being made a private production service with frozen tools (`docs/vocab-service.md`).
-- `packages/profile-ckan`: the CKAN profile, behaving as ondata/ckan-mcp-server 0.4.138 (commit `09e8cdc`): the same
+- `packages/profile-ckan`: the CKAN profile, behaving as ondata/ckan-mcp-server 0.4.157 (commit `2adfb40`): the same
   20 tools, 7 resource templates and 6 prompts, checked case by case against ondata's server (`docs/test-parity.md`).
 - `packages/host-ckan`: the CKAN deployment as a drop-in for ondata's server (binary `ckan-mcp-server`, stdio or
   `TRANSPORT=http`, the same `CKAN_*` settings, including `CKAN_AUDIT_LOG=full|minimal|off` for the stderr audit

@@ -12,6 +12,6 @@ coverage/
 *.log
 .DS_Store
 
-# Parity recording of the datashades.info portal registry (23 MB, third-party data incl. personal
-# contact details): kept local, re-recorded on demand (docs/test-parity.md).
+# Parity recording of the datashades.info portal list (ondata's daily copy since 2026-12-28; third-party data
+# incl. contact details): kept local, re-recorded on demand (docs/test-parity.md).
 packages/profile-ckan/tests/parity/recorded/find-portals*.json.gz

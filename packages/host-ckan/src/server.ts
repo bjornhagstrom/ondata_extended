@@ -10,7 +10,7 @@ import { PROFILE_VERSION } from "@ondata-extended/profile-ckan";
 
 /**
  * ondata's server name; our own version (docs/DECISIONS.md: one semver for the platform). The
- * behaviour reproduced is ondata/ckan-mcp-server 0.4.138 (commit 09e8cdc), stated in README and DECISIONS.
+ * behaviour reproduced is ondata/ckan-mcp-server 0.4.157 (commit 2adfb40), stated in README and DECISIONS.
  */
 export const SERVER_NAME = "ckan-mcp-server";
 export const SERVER_VERSION = PROFILE_VERSION;

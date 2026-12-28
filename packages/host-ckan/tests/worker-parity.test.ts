@@ -1,15 +1,15 @@
 /**
- * The CKAN Worker against ondata's (src/worker.ts at 09e8cdc, loaded from the reference clone):
+ * The CKAN Worker against ondata's (src/worker.ts at the parity baseline, loaded from the reference clone):
  * the same requests must give the same status, headers and body, and a tool call the same log
  * line and Analytics Engine data point (apart from its duration). Calls here need no network.
  */
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { ONDATA_REPO, ondataAvailable } from "../../profile-ckan/tests/parity/ondata.js";
-import { HOSTED_ENDPOINT_INSTRUCTIONS, SERVER_VERSION } from "../src/server.js";
+import { SERVER_VERSION } from "../src/server.js";
 
 /**
- * D13: the deployment reports its own version where ondata reports 0.4.138 (`/health`, and the
+ * D13: the deployment reports its own version where ondata reports its own (`/health`, and the
  * serverInfo of `initialize`). Ours must carry exactly our version there; the rest must be equal.
  */
 function ourVersionAsTheirs(body: string, theirs: string): string {
@@ -65,12 +65,6 @@ describe.runIf(ondataAvailable())("CKAN Worker = ondata's Worker", () => {
       const a = await observe(await onFetchPath(() => theirs.fetch(make(), {})));
       const b = await observe(await ours.fetch(make(), {}));
       if (label === "GET /health" || label === "POST /mcp initialize") b.body = ourVersionAsTheirs(b.body, a.body);
-      // D21: ours sends ondata's fair-use instructions of 7884ccc (#607), which 09e8cdc did not have; exactly that field.
-      if (label === "POST /mcp initialize") {
-        const field = `,"instructions":${JSON.stringify(HOSTED_ENDPOINT_INSTRUCTIONS)}`;
-        expect(b.body).toContain(field);
-        b.body = b.body.replace(field, "");
-      }
       expect(b).toEqual(a);
     });
   }

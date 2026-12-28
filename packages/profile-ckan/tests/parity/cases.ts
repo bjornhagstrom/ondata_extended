@@ -1,6 +1,6 @@
 /**
  * Parity cases: every tool (Markdown and JSON where it has both), every resource template and
- * every prompt of ondata/ckan-mcp-server at 09e8cdc, plus ondata's own smoke cases
+ * every prompt of ondata/ckan-mcp-server at the baseline (`ONDATA_COMMIT`), plus ondata's own smoke cases
  * (tests/smoke/cases.json, read from the clone). IDs point at old, stable records where possible
  * (Milan's 2002 air-quality dataset, a 2026-11-09 snapshot of the rest).
  */

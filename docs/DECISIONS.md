@@ -2488,3 +2488,23 @@ The parity replay drops the recorded `include_private=false` on our side until t
 - From the review: two tests of ours pin what ondata's tests cannot see here, the copy's exemption from the domain
   allowlist (a refused copy would fall back to the registry unnoticed) and the order of the fallbacks (last good list
   before the old copy), which this port splits over two functions. The D19 entry now names the 25 s wait.
+
+## 2026-12-28: ondata v0.4.156 and v0.4.157, part 5 of 5 (#660, #661, #663, #665): the parity baseline moves
+
+- **Ported:** `769af5d` (#660) and `21ed554` (#661), the tool descriptions without their Args lists (the argument
+  schemas carry the same text) and the shorter `ckan_package_search` description; `3c9b135` (#663), `openWorldHint:
+  true` on every tool that takes `server_url`, with ondata's test (`tool-annotations.test.ts`). The descriptions are
+  ondata's to the character: `tools/list` is compared with ondata's with no deviation.
+- **Ported:** `2adfb40` (#665), the smoke case for a place name in the query, in `packages/host-ckan/tests/smoke/cases.json`
+  (the file is ondata's again to the byte) and, through ondata's own file, a parity case.
+- **The parity baseline moves** from `09e8cdc` to `2adfb40` (`ONDATA_COMMIT`), every case recorded again against the
+  live portals at it: 122 cases, 177 requests to 10 hosts. The deviations D14 to D22 and D25 to D33, all ondata's
+  changes ported ahead, left the list; their per-case checks, the `include_private` rewrite (D30) and the
+  `LIST_DEVIATIONS` entries are gone, and the replay is equal for every case but D8's three. The test-count baseline
+  (732 tests at `09e8cdc`) stays where it is: ondata's tests since then are listed as ported ahead.
+- **Dismissed:** `7ee6311` (#658) and `61ad434` (#662), ondata's releases; `0bb7a66`, `7ed057d`, `03f5744` and
+  `c4103d3`, its log and release notes.
+- The upstream watch's ckan baseline moves to `596ace9` (after `2adfb40` only `chore(data):` commits, which it ignores).
+- The reference clone at the default `ONDATA_REPO` path is Björn's and stays at `09e8cdc` until he moves it; until
+  then the parity tests there fail on the commit check, as they are meant to, and run with `ONDATA_REPO` pointing at
+  a clone at `2adfb40`.
