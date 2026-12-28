@@ -2505,6 +2505,5 @@ The parity replay drops the recorded `include_private=false` on our side until t
 - **Dismissed:** `7ee6311` (#658) and `61ad434` (#662), ondata's releases; `0bb7a66`, `7ed057d`, `03f5744` and
   `c4103d3`, its log and release notes.
 - The upstream watch's ckan baseline moves to `596ace9` (after `2adfb40` only `chore(data):` commits, which it ignores).
-- The reference clone at the default `ONDATA_REPO` path is Björn's and stays at `09e8cdc` until he moves it; until
-  then the parity tests there fail on the commit check, as they are meant to, and run with `ONDATA_REPO` pointing at
-  a clone at `2adfb40`.
+- The reference clone at the default `ONDATA_REPO` path moved to `2adfb40` on 2026-12-29; a clone on another commit
+  fails the parity tests on the commit check, as it is meant to.
