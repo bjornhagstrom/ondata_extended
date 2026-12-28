@@ -68,7 +68,13 @@ function withoutIncludePrivateFalse(exchanges: RecordedExchange[]): RecordedExch
  * Cases where our observation differs from ondata's on purpose (docs/test-parity.md, deviation
  * list). Each states exactly how it may differ, so the rest of the observation is still checked.
  */
-const DEVIATIONS: Record<string, { id: string; sendsNothing?: true; check(ours: Observed, theirs: Observed): void }> = {};
+const DEVIATIONS: Record<string, {
+  id: string;
+  sendsNothing?: true;
+  /** The requests our side sends that ondata at the baseline did not (each must be exactly these). */
+  misses?: string[];
+  check(ours: Observed, theirs: Observed): void;
+}> = {};
 /**
  * D8: the SDK (1.32.2 here, 1.27.1 there) words argument validation errors: one line per issue,
  * "message at path", instead of the issues as a JSON array (sdk dist/esm/server/zod-compat.js).
@@ -253,6 +259,25 @@ for (const caseId of [
     }
   };
 }
+/**
+ * D33: ondata 6a195ea (#653), ported ahead of the baseline, reads its daily copy of the portal list first. The
+ * recording has no such request: our side asks for it (the replay answers 599), falls back to the recorded
+ * registry, and dates the list where ondata said "live registry".
+ */
+DEVIATIONS["find-portals"] = {
+  id: "D33",
+  misses: ["NOT RECORDED: GET https://raw.githubusercontent.com/ondata/ckan-mcp-server/main/data/ckan_portals.json"],
+  check(ours, theirs) {
+    const dated = /^(\*\*Source\*\*: \[datashades\.info\]\(https:\/\/datashades\.info\/portals\) — )portal list from \d{4}-\d{2}-\d{2} \((\d+) active portals\)$/m;
+    expect(ours.text).toMatch(dated);
+    const text = ours.text.replace(dated, (_m, head: string, n: string) => `${head}live registry of ${n} active portals`);
+    const extra = ours.extra as { list_date?: unknown } | null;
+    expect(extra?.list_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const { list_date: _date, ...rest } = extra as Record<string, unknown>;
+    expect({ ...ours, text, extra: rest }).toEqual(theirs);
+  }
+};
+
 // Both: the empty page of column discovery (D31) on a table with rows past it (D32).
 DEVIATIONS["datastore-search-columns-md"] = {
   id: "D31, D32",
@@ -272,15 +297,21 @@ function replaceOnce(text: string, from: string, to: string): string {
   return text.replace(from, to);
 }
 const LIST_DEVIATIONS: Record<string, { id: string; expected(theirs: ToolEntry, all: Record<string, ToolEntry>): ToolEntry }> = {
-  /** D16: ondata 81fad15 (#600) gives ckan_find_portals `response_format`, the schema every other tool uses. */
+  /**
+   * D16: ondata 81fad15 (#600) gives ckan_find_portals `response_format`, the schema every other tool uses.
+   * D33: ondata 6a195ea (#653) drops "live" and says that the list is refreshed daily.
+   */
   ckan_find_portals: {
-    id: "D16",
+    id: "D16, D33",
     expected(theirs, all) {
       const responseFormat = all.ckan_tag_list.inputSchema.properties.response_format;
       expect(responseFormat).toBeDefined();
+      const daily = replaceOnce(theirs.description,
+        "Search the live datashades.info registry of ~950 CKAN portals worldwide.\n",
+        "Search the datashades.info registry of ~950 CKAN portals worldwide. The list is refreshed daily; the answer gives its date.\n");
       return {
         ...theirs,
-        description: replaceOnce(theirs.description,
+        description: replaceOnce(daily,
           "  - limit (number): Max results to return (default 10, max 50)\n",
           "  - limit (number): Max results to return (default 10, max 50)\n  - response_format ('markdown' | 'json'): Output format (default: 'markdown')\n"),
         inputSchema: { ...theirs.inputSchema, properties: { ...theirs.inputSchema.properties, response_format: responseFormat } }
@@ -392,7 +423,7 @@ describe.runIf(ondataAvailable() && recordings.length > 0)("parity with ondata/c
         const { output, misses, keys } = await replay(rec, ours, withoutIncludePrivateFalse(rec.exchanges));
         const deviation = DEVIATIONS[rec.case.id];
         if (deviation?.sendsNothing) expect(keys).toEqual([]);
-        else expect(misses).toEqual([]);
+        else expect(misses).toEqual(deviation?.misses ?? []);
         if (deviation) deviation.check(output, rec.output);
         else expect(output).toEqual(rec.output);
       });

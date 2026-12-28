@@ -2472,3 +2472,19 @@ The parity replay drops the recorded `include_private=false` on our side until t
 - From the review: the source portal named in the missing-table error is written with `safeUrlText`, as other URLs
   from portal data are (rule 6); ondata puts the host in a code span of its own, which a backtick in the host closes
   (`new URL` keeps it). The text is the same for every other host. Not raised upstream from here: it is Björn's call.
+
+## 2026-12-27: ondata v0.4.156 and v0.4.157, part 4 of 5 (#653)
+
+- **Ported:** `6a195ea` (#653), deviation D33 (`docs/test-parity.md`). `ckan_find_portals` reads ondata's daily copy
+  of the datashades.info list (about 240 KB, 30 KB compressed) instead of the 22 MB registry, falls back to the
+  registry when the copy is missing, invalid or more than 7 days old, and then to the newest older list it has. The
+  answer gives the list's date. Björn chose ondata's copy on raw.githubusercontent.com (2026-12-26) over building one
+  of our own: ondata's script and GitHub Action are not ported.
+- The shared download (one at a time per process, with a deadline, D19) now holds the copy and the registry; its
+  deadline goes from 20 s to 25 s, above the two timeouts (5 s and 15 s), so a live download still settles first. The
+  fallback reads the engine's own cache after the shared download, as before; the old copy travels with the
+  registry's error so that a caller with nothing cached can serve it, as ondata does.
+
+- From the review: two tests of ours pin what ondata's tests cannot see here, the copy's exemption from the domain
+  allowlist (a refused copy would fall back to the registry unnoticed) and the order of the fallbacks (last good list
+  before the old copy), which this port splits over two functions. The D19 entry now names the 25 s wait.

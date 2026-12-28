@@ -127,6 +127,7 @@ describe("Markdown injection from upstream strings (GHSA-r5rr)", () => {
 
     const text = await call("ckan_find_portals", {});
 
+    expect(text).toContain("| Italy |"); // the row is there, not an error message (ondata 6a195ea, #653)
     expect(text).not.toContain("[phish](https://evil.example");
   });
 });
